@@ -54,80 +54,7 @@ function GiveawayArt() {
   );
 }
 
-function DemoEvent(props: { results?: boolean }) {
-  const { t } = useLocale();
-  const now = Math.floor(Date.now() / 1000);
-  const result = (): Event => ({
-    slug: "demo",
-    title: t("demoTitle"),
-    organizer: "",
-    cover: "",
-    summary: "",
-    description: "",
-    rules: "",
-    video: "",
-    videoTitle: "",
-    videoImage: "",
-    zone: "Asia/Shanghai",
-    start: now - 3600,
-    end: now + 12256,
-    drawAt: 0,
-    claimBy: 0,
-    now,
-    status: props.results ? "published" : "active",
-    slots: 3,
-    awards: [
-      {
-        prizeId: "",
-        name: "",
-        quantity: 3,
-        prizeName: t("demoPrize"),
-        image: "",
-        summary: "",
-        description: "",
-        valueLabel: "",
-      },
-    ],
-    winners: props.results
-      ? [
-          {
-            name: "Al****86",
-            award: "",
-            prize: t("demoPrize"),
-            drawnAt: now,
-            status: "unclaimed",
-            comment: "666",
-            commentPublishedAt: now - 1800,
-          },
-          {
-            name: "Lu****er",
-            award: "",
-            prize: t("demoPrize"),
-            drawnAt: now,
-            status: "claimed",
-            comment: t("demoComment"),
-            commentPublishedAt: now - 1500,
-          },
-          {
-            name: "陈**同学",
-            award: "",
-            prize: t("demoPrize"),
-            drawnAt: now,
-            status: "unclaimed",
-            comment: t("demoComment"),
-            commentPublishedAt: now - 1200,
-          },
-        ]
-      : [],
-  });
-  return <EventCard event={result()} demo />;
-}
-
-function EventCard(props: {
-  event: Event;
-  demo?: boolean;
-  reload?: () => void;
-}) {
+function EventCard(props: { event: Event; reload?: () => void }) {
   const { lang, path, t } = useLocale();
   const [elapsed, setElapsed] = createSignal(0);
   const [notice, setNotice] = createSignal("");
@@ -165,27 +92,12 @@ function EventCard(props: {
   };
   return (
     <article class="panel event-card">
-      <Show
-        when={props.demo}
-        fallback={
-          <div class="event-toolbar">
-            <button class="quiet-button" onClick={() => void share()}>
-              <Share2 size={15} />
-              {t("share")}
-            </button>
-          </div>
-        }
-      >
-        <div class="event-toolbar">
-          <span class="demo-label">{t("demo")}</span>
-          <Show when={isPublished()}>
-            <a class="quiet-button" href={path("/demo")}>
-              <ArrowLeft size={14} />
-              {t("demoActive")}
-            </a>
-          </Show>
-        </div>
-      </Show>
+      <div class="event-toolbar">
+        <button class="quiet-button" onClick={() => void share()}>
+          <Share2 size={15} />
+          {t("share")}
+        </button>
+      </div>
       <Show
         when={!isPublished()}
         fallback={
@@ -238,7 +150,7 @@ function EventCard(props: {
                 )}
               </For>
             </section>
-            <Show when={!props.demo && e().status === "published"}>
+            <Show when={e().status === "published"}>
               <a
                 class="button-red block-button result-claim"
                 href={path("/my/prizes")}
@@ -323,14 +235,8 @@ function EventCard(props: {
           </For>
         </section>
         <section class="event-section">
-          <Show when={status() === "active" && (props.demo || e().video)}>
+          <Show when={status() === "active" && e().video}>
             <p class="entry-description">{t("entryDescription")}</p>
-          </Show>
-          <Show when={props.demo}>
-            <a class="button-red block-button" href={path("/demo/results")}>
-              {t("demoResults")}
-              <ArrowRight size={16} />
-            </a>
           </Show>
           <Show when={e().video}>
             <a
@@ -357,33 +263,31 @@ function EventCard(props: {
           </div>
         </section>
       </Show>
-      <Show when={!props.demo}>
-        <details class="event-rules">
-          <summary>{t("rules")}</summary>
-          <div class="details-body">
-            <Show when={e().description}>
-              <p>{e().description}</p>
-            </Show>
-            <Show when={e().rules}>
-              <p>{e().rules}</p>
-            </Show>
+      <details class="event-rules">
+        <summary>{t("rules")}</summary>
+        <div class="details-body">
+          <Show when={e().description}>
+            <p>{e().description}</p>
+          </Show>
+          <Show when={e().rules}>
+            <p>{e().rules}</p>
+          </Show>
+          <p>
+            {t("starts")} · {when(e().start, e().zone, lang())}
+          </p>
+          <Show when={e().drawAt}>
             <p>
-              {t("starts")} · {when(e().start, e().zone, lang())}
+              {t("drawTime")} · {when(e().drawAt, e().zone, lang())}
             </p>
-            <Show when={e().drawAt}>
-              <p>
-                {t("drawTime")} · {when(e().drawAt, e().zone, lang())}
-              </p>
-            </Show>
-            <Show when={e().claimBy}>
-              <p>
-                {t("claimBy")} · {when(e().claimBy, e().zone, lang())}
-              </p>
-            </Show>
-            <p>{t("free")}</p>
-          </div>
-        </details>
-      </Show>
+          </Show>
+          <Show when={e().claimBy}>
+            <p>
+              {t("claimBy")} · {when(e().claimBy, e().zone, lang())}
+            </p>
+          </Show>
+          <p>{t("free")}</p>
+        </div>
+      </details>
       <Show when={notice()}>
         <p class="notice" role="status">
           {notice()}
@@ -409,53 +313,62 @@ export function Home() {
         <Show when={!data.loading() || data.value()} fallback={<Skeleton />}>
           <Problem error={data.error()} retry={data.reload} />
           <Show when={!data.error()}>
-            <Show when={data.value()?.length} fallback={<DemoEvent />}>
-              <div class="page-heading row spread">
-                <div>
-                  <h1>{t("events")}</h1>
-                </div>
-                <SelectStatus
-                  values={stateFilters}
-                  value={filter()}
-                  onChange={setFilter}
-                />
+            <div class="page-heading row spread">
+              <div>
+                <h1>{t("events")}</h1>
               </div>
-              <div class="event-stack">
-                <For each={events()} fallback={<Empty />}>
-                  {(item) => (
-                    <a
-                      class="panel event-tile"
-                      href={path("/giveaways/" + item.slug)}
-                    >
-                      <Show
-                        when={item.cover}
-                        fallback={
-                          <span class="tile-placeholder">
-                            <Gift size={27} />
-                          </span>
-                        }
-                      >
-                        <img src={item.cover} alt="" />
-                      </Show>
-                      <div>
-                        <Status value={item.status} />
-                        <h2>{item.title}</h2>
-                        <p>{item.awards.map((a) => a.prizeName).join(" · ")}</p>
-                        <span class="tile-date">
-                          {t("ends")} · {when(item.end, item.zone, lang())} ·{" "}
-                          {t("people", { count: item.slots })}
+              <SelectStatus
+                values={stateFilters}
+                value={filter()}
+                onChange={setFilter}
+              />
+            </div>
+            <div class="event-stack">
+              <For
+                each={events()}
+                fallback={
+                  <Empty>
+                    {t(
+                      data.value()?.length
+                        ? "noMatchingEvents"
+                        : "noPublicEvents",
+                    )}
+                  </Empty>
+                }
+              >
+                {(item) => (
+                  <a
+                    class="panel event-tile"
+                    href={path("/giveaways/" + item.slug)}
+                  >
+                    <Show
+                      when={item.cover}
+                      fallback={
+                        <span class="tile-placeholder">
+                          <Gift size={27} />
                         </span>
-                      </div>
-                      <ArrowRight
-                        class="tile-link"
-                        size={16}
-                        aria-hidden="true"
-                      />
-                    </a>
-                  )}
-                </For>
-              </div>
-            </Show>
+                      }
+                    >
+                      <img src={item.cover} alt="" />
+                    </Show>
+                    <div>
+                      <Status value={item.status} />
+                      <h2>{item.title}</h2>
+                      <p>{item.awards.map((a) => a.prizeName).join(" · ")}</p>
+                      <span class="tile-date">
+                        {t("ends")} · {when(item.end, item.zone, lang())} ·{" "}
+                        {t("people", { count: item.slots })}
+                      </span>
+                    </div>
+                    <ArrowRight
+                      class="tile-link"
+                      size={16}
+                      aria-hidden="true"
+                    />
+                  </a>
+                )}
+              </For>
+            </div>
           </Show>
         </Show>
       </main>
@@ -485,17 +398,6 @@ export function Detail() {
         >
           {(item) => <EventCard event={item} reload={data.reload} />}
         </Show>
-      </main>
-    </>
-  );
-}
-
-export function Demo(props: { results?: boolean }) {
-  return (
-    <>
-      <Header />
-      <main class="shell public-main">
-        <DemoEvent results={props.results} />
       </main>
     </>
   );

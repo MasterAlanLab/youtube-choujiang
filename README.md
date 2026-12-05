@@ -19,12 +19,10 @@ make dev
 ```
 
 - 默认中文首页 `http://localhost:5173/`
-- 进行中页面演示 `http://localhost:5173/demo`
-- 开奖页面演示 `http://localhost:5173/demo/results`
 - 管理后台 `http://localhost:5173/admin`
 - 可通过语言菜单切换英文，对应页面使用 `/en` 前缀。旧 `/zh-cn` 链接会重定向到中文页面。
 
-SQLite 默认使用 `app.db`。首次运行时自动执行迁移。未发布活动时首页显示明确标记的独立样例。样例不会修改数据库。
+SQLite 默认使用 `app.db`。首次运行时自动执行迁移。未发布活动时首页显示「暂无公开活动」，只展示主办方真实发布的活动。
 
 后台仅支持 Google 登录。将 `.env` 的 `ADMIN_EMAIL` 设为自己的 Google 邮箱（示例：`admin@example.com`），配置 Google OAuth 客户端后，使用该邮箱对应的 Google 账号登录即可自动成为管理员。后台会显示该账号的邮箱、昵称和头像。示例邮箱不能直接用于实际登录。
 

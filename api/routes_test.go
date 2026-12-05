@@ -274,9 +274,14 @@ func TestLocalizedPagesAndOAuthReturns(t *testing.T) {
 			t.Errorf("%s: got %d redirect %q, want 308 %q", path, response.Code, response.Header().Get("Location"), target)
 		}
 	}
-	for _, path := range []string{"/en/missing", "/english", "/enough/my/prizes"} {
+	for _, path := range []string{"/en/missing", "/english", "/enough/my/prizes", "/demo", "/demo/results", "/en/demo", "/en/demo/results"} {
 		if response := send(path); response.Code != http.StatusNotFound {
 			t.Errorf("%s: got %d, want 404", path, response.Code)
+		}
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, httptest.NewRequest(http.MethodHead, path, nil))
+		if response.Code != http.StatusNotFound || response.Body.Len() != 0 {
+			t.Errorf("HEAD %s: got status %d and %d body bytes, want 404 with no body", path, response.Code, response.Body.Len())
 		}
 	}
 	for raw, want := range map[string]string{

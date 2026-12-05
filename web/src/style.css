@@ -418,11 +418,6 @@ svg {
   padding: 2px 0 13px;
   margin-bottom: 13px;
 }
-.demo-label {
-  margin-inline-end: auto;
-  font-size: 12px;
-  color: var(--color-muted);
-}
 .row {
   display: flex;
   align-items: center;

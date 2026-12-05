@@ -4,7 +4,6 @@ import locales from "./i18n/locales";
 
 const Home = lazy(() => import("./pages/public"), { export: "Home" });
 const Detail = lazy(() => import("./pages/public"), { export: "Detail" });
-const Demo = lazy(() => import("./pages/public"), { export: "Demo" });
 const MyPrizes = lazy(() => import("./pages/public"), { export: "MyPrizes" });
 const NotFound = lazy(() => import("./pages/public"), { export: "NotFound" });
 const Login = lazy(() => import("./pages/admin"), { export: "Login" });
@@ -40,8 +39,6 @@ function localized(prefix: string): RouteDefinition[] {
     { path: prefix || "/", component: Home },
     { path: prefix + "/giveaways", component: Home },
     { path: prefix + "/giveaways/:slug", component: Detail },
-    { path: prefix + "/demo", component: Demo },
-    { path: prefix + "/demo/results", component: () => <Demo results /> },
     { path: prefix + "/my/prizes", component: MyPrizes },
     {
       path: prefix + "/legal/privacy-policy",

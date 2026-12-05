@@ -112,7 +112,7 @@ func Routes(e *echo.Echo, s *service.Service, static string) {
 		if path == "/en" || strings.HasPrefix(path, "/en/") {
 			path = strings.TrimPrefix(path, "/en")
 		}
-		valid := slices.Contains([]string{"", "/giveaways", "/demo", "/demo/results", "/my/prizes", "/legal/privacy-policy", "/legal/terms", "/legal/cookies"}, path) || adminPage.MatchString(path)
+		valid := slices.Contains([]string{"", "/giveaways", "/my/prizes", "/legal/privacy-policy", "/legal/terms", "/legal/cookies"}, path) || adminPage.MatchString(path)
 		if !valid && strings.HasPrefix(path, "/giveaways/") {
 			_, err := s.PublicEvent(c.Request().Context(), strings.TrimPrefix(path, "/giveaways/"))
 			var failure *model.Error
@@ -134,7 +134,7 @@ func Routes(e *echo.Echo, s *service.Service, static string) {
 		if _, err := os.Stat(static + "/index.html"); err != nil {
 			return echo.ErrNotFound
 		}
-		if strings.HasPrefix(path, "/admin") || path == "/my/prizes" || strings.HasPrefix(path, "/demo") {
+		if strings.HasPrefix(path, "/admin") || path == "/my/prizes" {
 			c.Response().Header().Set("X-Robots-Tag", "noindex")
 		}
 		c.Response().Header().Set("Cache-Control", "no-cache")
