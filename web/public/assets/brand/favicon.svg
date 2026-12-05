@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="40 40 488 488" fill="none">
+  <!-- bow -->
+  <path d="M190 128c-32-28-73-37-98-17-28 22-11 60 43 63 30 2 53-11 71-34" fill="#F57C00" stroke="#2C1B16" stroke-width="16" stroke-linejoin="round"/>
+  <path d="M322 128c32-28 73-37 98-17 28 22 11 60-43 63-30 2-53-11-71-34" fill="#F57C00" stroke="#2C1B16" stroke-width="16" stroke-linejoin="round"/>
+  <rect x="224" y="108" width="64" height="64" rx="18" fill="#F57C00" stroke="#2C1B16" stroke-width="16"/>
+
+  <!-- lid -->
+  <rect x="84" y="150" width="344" height="70" rx="22" fill="#F7C53A" stroke="#2C1B16" stroke-width="18"/>
+  <path d="M256 150v70" stroke="#F57C00" stroke-width="28" stroke-linecap="round"/>
+
+  <!-- body -->
+  <rect x="100" y="214" width="312" height="168" rx="26" fill="#F4B321" stroke="#2C1B16" stroke-width="18"/>
+  <path d="M256 214v168" stroke="#F57C00" stroke-width="28" stroke-linecap="round"/>
+  <path d="M282 278l48 30-48 30z" fill="#2C1B16"/>
+
+  <!-- comment bubble -->
+  <path d="M72 340c0-24 20-44 44-44h152c24 0 44 20 44 44v28c0 24-20 44-44 44h-68l-40 30 7-30h-51c-24 0-44-20-44-44z" fill="#FAF9F7" stroke="#2C1B16" stroke-width="18" stroke-linejoin="round"/>
+  <path d="M132 343h111" stroke="#2C1B16" stroke-width="18" stroke-linecap="round"/>
+  <path d="M132 378h86" stroke="#2C1B16" stroke-width="18" stroke-linecap="round"/>
+
+  <!-- badge tails -->
+  <path d="M334 397l28 64 28-52" fill="#F57C00" stroke="#2C1B16" stroke-width="16" stroke-linejoin="round"/>
+  <path d="M424 397l-28 64-28-52" fill="#F57C00" stroke="#2C1B16" stroke-width="16" stroke-linejoin="round"/>
+
+  <!-- badge -->
+  <path d="M381 327c14-16 39-18 55-5s38 13 52 29 10 41-1 58-11 40-29 52-41 7-59-1-40-6-53-22-10-39 1-57 12-36 34-54z" fill="#FFC21C" stroke="#2C1B16" stroke-width="18" stroke-linejoin="round"/>
+  <path d="M355 381l23 23 49-49" stroke="#2C1B16" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,12 @@
+DROP TABLE audit_logs;
+DROP TABLE inventory;
+DROP TABLE winners;
+DROP TABLE draws;
+DROP TABLE comments;
+DROP TABLE awards;
+DROP TABLE giveaways;
+DROP TABLE prizes;
+DROP TABLE claim_sessions;
+DROP TABLE oauth_flows;
+DROP TABLE sessions;
+DROP TABLE users;

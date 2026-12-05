@@ -1,0 +1,113 @@
+name: Create Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          # 更新日志需要完整提交历史及前一个版本标签。
+          fetch-depth: 0
+
+      - name: Check Docker toolchain versions
+        run: |
+          go_version=$(awk '$1 == "go" { print $2; exit }' go.mod)
+          bun_version=$(jq -r '.packageManager | ltrimstr("bun@")' web/package.json)
+          if ! grep -Fq "golang:${go_version}-alpine AS backend-builder" Dockerfile; then
+            echo "::error file=Dockerfile::Go 镜像版本与 go.mod 不一致"
+            exit 1
+          fi
+          if ! grep -Fq "oven/bun:${bun_version}-alpine AS bun-runtime" Dockerfile; then
+            echo "::error file=Dockerfile::Bun 镜像版本与 web/package.json 不一致"
+            exit 1
+          fi
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare image metadata
+        id: image
+        run: |
+          repository=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          # 简介用于下方逗号分隔的镜像导出参数，不能含半角逗号。
+          description=$(sed -n '/<!-- ghcr-description:start -->/,/<!-- ghcr-description:end -->/{//!p;}' README.md | tr -d '`' | paste -sd ' ' -)
+          if [[ -z "$description" || "$description" == *,* ]]; then
+            echo "::error file=README.md::ghcr-description 标记缺失、内容为空或含半角逗号"
+            exit 1
+          fi
+          echo "reference=${REGISTRY}/${repository}:${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          echo "description=${description}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.image.outputs.reference }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.description=${{ steps.image.outputs.description }}
+          cache-from: type=gha,scope=release
+          cache-to: type=gha,mode=max,scope=release
+          # 多架构镜像的简介写到 index，供 GHCR 包页面展示。
+          outputs: |
+            type=image,name=${{ steps.image.outputs.reference }},annotation-index.org.opencontainers.image.description=${{ steps.image.outputs.description }}
+
+      - name: Generate release title
+        id: title
+        run: |
+          # 使用一言作为标题后缀，接口异常时回退到固定句子。
+          quote=$(curl -fsS --max-time 10 https://v1.hitokoto.cn/ | jq -r '.hitokoto // empty' | tr -d '\r\n' || true)
+          echo "quote=${quote:-Stay hungry, stay foolish.}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate changelog
+        run: |
+          previous_tag=$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          if [[ -n "$previous_tag" ]]; then
+            range="${previous_tag}..${GITHUB_REF_NAME}"
+            full_changelog="https://github.com/${GITHUB_REPOSITORY}/compare/${previous_tag}...${GITHUB_REF_NAME}"
+          else
+            range="$GITHUB_REF_NAME"
+            full_changelog="https://github.com/${GITHUB_REPOSITORY}/commits/${GITHUB_REF_NAME}"
+          fi
+          {
+            echo "## What's Changed"
+            echo
+            git log --pretty=format:'* %s (%h)' "$range"
+            echo
+            echo
+            echo "**Full Changelog**: ${full_changelog}"
+          } > changelog.md
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: '${{ github.ref_name }} -- "${{ steps.title.outputs.quote }}"'
+          body_path: changelog.md
+          prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') }}

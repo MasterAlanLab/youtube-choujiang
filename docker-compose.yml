@@ -1,0 +1,52 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+    ports:
+      - "${GIVEAWAY_BIND_ADDRESS:-0.0.0.0}:${GIVEAWAY_PORT:-1323}:1323"
+    env_file:
+      - .env
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:${GIVEAWAY_PORT:-1323}}
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "1323"
+      DB_DRIVER: ${DB_DRIVER:-sqlite}
+      DB_HOST: ${DB_HOST:-postgres}
+      DB_PATH: /app/data/app.db
+    volumes:
+      - "${GIVEAWAY_DATA_SOURCE:-app_data}:/app/data"
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  postgres:
+    image: postgres:17-alpine
+    profiles: [postgres]
+    environment:
+      POSTGRES_DB: ${DB_NAME:-giveaway}
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      start_period: 15s
+      retries: 10
+
+volumes:
+  app_data:
+  postgres_data:

@@ -1,0 +1,38 @@
+{
+  "name": "giveaway-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "test": "vitest run",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint . && tsc --noEmit"
+  },
+  "dependencies": {
+    "solid-js": "2.0.0-rc.19",
+    "@solidjs/web": "2.0.0-rc.19",
+    "@solidjs/router": "2.0.0-next.42",
+    "@lucide/solid": "1.87.0",
+    "axios": "1.13.6",
+    "i18next": "25.8.18"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "3.0.0-next.51",
+    "@tailwindcss/vite": "4.2.1",
+    "tailwindcss": "4.2.1",
+    "vite": "8.4.1",
+    "typescript": "5.9.3",
+    "eslint": "9.39.4",
+    "typescript-eslint": "8.57.1",
+    "prettier": "3.8.1",
+    "vitest": "4.1.0"
+  },
+  "overrides": {
+    "@solidjs/compiler": "2.0.0-rc.19",
+    "@solidjs/babel-plugin": "2.0.0-rc.19",
+    "@solidjs/signals": "2.0.0-rc.19"
+  }
+}

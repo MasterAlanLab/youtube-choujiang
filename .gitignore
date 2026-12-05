@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+server
+static/
+data/
+tmp/
+*.db
+*.db-*
+web/node_modules/
+web/dist/
+web/.vite/

@@ -1,0 +1,32 @@
+version: "2"
+sql:
+  - engine: "sqlite"
+    schema:
+      - "db/migrations/sqlite/000001_init.up.sql"
+      - "db/migrations/sqlite/000002_privacy.up.sql"
+      - "db/migrations/sqlite/000003_winner_comments.up.sql"
+      - "db/migrations/sqlite/000004_google_admin_auth.up.sql"
+      - "db/migrations/sqlite/000005_remove_participation_erasure.up.sql"
+    queries: "db/query/sqlite"
+    gen:
+      go:
+        package: "sqlitedb"
+        out: "db/generated/sqlite"
+        sql_package: "database/sql"
+        emit_interface: true
+        emit_empty_slices: true
+  - engine: "postgresql"
+    schema:
+      - "db/migrations/postgres/000001_init.up.sql"
+      - "db/migrations/postgres/000002_privacy.up.sql"
+      - "db/migrations/postgres/000003_winner_comments.up.sql"
+      - "db/migrations/postgres/000004_google_admin_auth.up.sql"
+      - "db/migrations/postgres/000005_remove_participation_erasure.up.sql"
+    queries: "db/query/postgres"
+    gen:
+      go:
+        package: "postgresdb"
+        out: "db/generated/postgres"
+        sql_package: "database/sql"
+        emit_interface: true
+        emit_empty_slices: true
