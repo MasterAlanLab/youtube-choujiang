@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -102,43 +103,61 @@ func Routes(e *echo.Echo, s *service.Service, static string) {
 	admin.GET("/audit", h.Audit)
 
 	e.Static("/assets", static+"/assets")
+	crawlRoutes(e, s)
 	e.RouteNotFound("/api/*", func(_ *echo.Context) error { return model.Fail(404, "notFound") })
+	index := filepath.Join(static, "index.html")
 	spa := func(c *echo.Context) error {
 		path := strings.TrimRight(c.Request().URL.Path, "/")
 		if path == "/zh-cn" || strings.HasPrefix(path, "/zh-cn/") {
 			canonical := &url.URL{Path: "/" + strings.TrimLeft(strings.TrimPrefix(path, "/zh-cn"), "/"), RawQuery: c.Request().URL.RawQuery}
 			return c.Redirect(http.StatusPermanentRedirect, canonical.String())
 		}
+		lang := "zh-CN"
 		if path == "/en" || strings.HasPrefix(path, "/en/") {
 			path = strings.TrimPrefix(path, "/en")
+			lang = "en"
 		}
 		valid := slices.Contains([]string{"", "/giveaways", "/my/prizes", "/legal/privacy-policy", "/legal/terms", "/legal/cookies"}, path) || adminPage.MatchString(path)
+		var event *model.Event
 		if !valid && strings.HasPrefix(path, "/giveaways/") {
-			_, err := s.PublicEvent(c.Request().Context(), strings.TrimPrefix(path, "/giveaways/"))
+			public, err := s.PublicEvent(c.Request().Context(), strings.TrimPrefix(path, "/giveaways/"))
 			var failure *model.Error
 			if err != nil && (!errors.As(err, &failure) || failure.Status != http.StatusNotFound) {
 				return err
 			}
 			valid = err == nil
+			if valid {
+				event = &public
+			}
 		}
 		if !valid {
 			if c.Request().Method == http.MethodHead {
 				return c.NoContent(http.StatusNotFound)
 			}
-			document, err := os.ReadFile(static + "/index.html")
+			document, err := os.ReadFile(index)
 			if err != nil {
 				return echo.ErrNotFound
 			}
 			return c.HTMLBlob(http.StatusNotFound, document)
 		}
-		if _, err := os.Stat(static + "/index.html"); err != nil {
-			return echo.ErrNotFound
-		}
 		if strings.HasPrefix(path, "/admin") || path == "/my/prizes" {
 			c.Response().Header().Set("X-Robots-Tag", "noindex")
 		}
 		c.Response().Header().Set("Cache-Control", "no-cache")
-		return c.File(static + "/index.html")
+		if path == "" || path == "/giveaways" {
+			path = "/"
+		} else if event == nil {
+			return c.File(index)
+		}
+		document, err := os.ReadFile(index)
+		if err != nil {
+			return echo.ErrNotFound
+		}
+		document, err = addMetadata(document, metadata(s.Config, lang, path, event))
+		if err != nil {
+			return err
+		}
+		return serveDocument(c, echo.MIMETextHTMLCharsetUTF8, document)
 	}
 	e.GET("/*", spa)
 	e.HEAD("/*", spa)
