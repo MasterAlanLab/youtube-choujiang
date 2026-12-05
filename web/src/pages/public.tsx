@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarClock,
+  Check,
   Clock3,
   Gift,
   Play,
@@ -54,11 +55,60 @@ function GiveawayArt() {
   );
 }
 
+function EventVideo(props: { event: Event }) {
+  const { t } = useLocale();
+  const url = () => "https://www.youtube.com/watch?v=" + props.event.video;
+  const image = () =>
+    props.event.videoImage ||
+    props.event.cover ||
+    "https://i.ytimg.com/vi/" + props.event.video + "/hqdefault.jpg";
+  return (
+    <Show when={props.event.video}>
+      <section class="event-video" aria-label={t("sourceVideo")}>
+        <a
+          class="event-video-cover"
+          href={url()}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={t("viewVideo")}
+        >
+          <img src={image()} alt="" />
+        </a>
+        <div class="event-video-info">
+          <span class="event-video-label">
+            <Play size={15} />
+            {t("sourceVideo")}
+          </span>
+          <h2>
+            <a href={url()} target="_blank" rel="noopener noreferrer">
+              {props.event.videoTitle || t("viewVideo")}
+            </a>
+          </h2>
+          <a
+            class="event-video-url"
+            href={url()}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>{url()}</span>
+            <ArrowUpRight size={15} />
+          </a>
+        </div>
+      </section>
+    </Show>
+  );
+}
+
 function EventCard(props: { event: Event; reload?: () => void }) {
   const { lang, path, t } = useLocale();
   const [elapsed, setElapsed] = createSignal(0);
-  const [notice, setNotice] = createSignal("");
+  const [shareState, setShareState] = createSignal<
+    "" | "copying" | "copied" | "error"
+  >("");
+  let shareTimer: number | undefined;
   const e = () => props.event;
+  const shareURL = () =>
+    new URL(path("/giveaways/" + e().slug), window.location.origin).href;
   const isPublished = () => ["published", "completed"].includes(e().status);
   const remaining = () =>
     (e().status === "scheduled" ? e().start : e().end) - e().now - elapsed();
@@ -80,24 +130,60 @@ function EventCard(props: { event: Event; reload?: () => void }) {
       )
         props.reload?.();
     }, 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(shareTimer);
+    };
   });
   const share = async () => {
+    if (shareState() === "copying") return;
+    window.clearTimeout(shareTimer);
+    setShareState("copying");
     try {
-      await navigator.clipboard.writeText(window.location.href);
-      setNotice(t("copied"));
+      await navigator.clipboard.writeText(shareURL());
+      setShareState("copied");
+      shareTimer = window.setTimeout(() => setShareState(""), 3000);
     } catch {
-      setNotice(t("copyError"));
+      setShareState("error");
     }
   };
   return (
     <article class="panel event-card">
       <div class="event-toolbar">
-        <button class="quiet-button" onClick={() => void share()}>
+        <span class="share-status" role="status" aria-live="polite">
+          <Show when={shareState() === "copying"}>{t("copyingLink")}</Show>
+          <Show when={shareState() === "copied"}>
+            <Check size={15} aria-hidden="true" />
+            {t("linkCopied")}
+          </Show>
+        </span>
+        <button
+          type="button"
+          class="quiet-button"
+          onClick={() => void share()}
+          disabled={shareState() === "copying"}
+        >
           <Share2 size={15} />
           {t("share")}
         </button>
       </div>
+      <Show when={shareState() === "error"}>
+        <div class="share-fallback">
+          <p class="notice error" role="alert">
+            {t("copyError")}
+          </p>
+          <Field label={t("activityLink")}>
+            <input
+              class="field"
+              type="text"
+              readonly
+              value={shareURL()}
+              onFocus={(event) => event.currentTarget.select()}
+              onClick={(event) => event.currentTarget.select()}
+            />
+          </Field>
+        </div>
+      </Show>
       <Show
         when={!isPublished()}
         fallback={
@@ -106,6 +192,7 @@ function EventCard(props: { event: Event; reload?: () => void }) {
               <h1>{e().title}</h1>
               <Status value={e().status} />
             </div>
+            <EventVideo event={e()} />
             <div class="result-metrics">
               <div>
                 <span>{t("winnerCount")}</span>
@@ -174,13 +261,7 @@ function EventCard(props: { event: Event; reload?: () => void }) {
                 <p>{e().organizer}</p>
               </Show>
             </div>
-            <Show when={e().cover || e().videoImage} fallback={<GiveawayArt />}>
-              <img
-                class="hero-cover"
-                src={e().cover || e().videoImage}
-                alt=""
-              />
-            </Show>
+            <GiveawayArt />
           </div>
           <Show
             when={
@@ -203,6 +284,7 @@ function EventCard(props: { event: Event; reload?: () => void }) {
             </div>
           </Show>
         </div>
+        <EventVideo event={e()} />
         <section class="event-section prize-section">
           <h2>{t("eventPrizes")}</h2>
           <For each={e().awards}>
@@ -288,11 +370,6 @@ function EventCard(props: { event: Event; reload?: () => void }) {
           <p>{t("free")}</p>
         </div>
       </details>
-      <Show when={notice()}>
-        <p class="notice" role="status">
-          {notice()}
-        </p>
-      </Show>
     </article>
   );
 }
