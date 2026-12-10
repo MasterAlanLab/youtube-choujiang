@@ -127,17 +127,17 @@ func TestGiveawayLifecycle(t *testing.T) {
 	}))
 	t.Cleanup(yt.Close)
 	s.YT.Base = yt.URL
-	id, err := s.SavePrize(ctx, admin, "", model.PrizeInput{Name: "Voucher", Kind: "code", Enabled: true})
-	check(t, err)
-	n, err := s.ImportInventory(ctx, admin, id, []StockInput{{Code: "PRIVATE-A"}, {Code: "PRIVATE-B"}, {Code: "PRIVATE-A"}})
-	check(t, err)
-	if n != 2 {
-		t.Fatalf("imported %d codes", n)
-	}
 	input := model.EventInput{Title: "Monthly draw", Slug: "monthly-draw", Video: "https://youtu.be/dQw4w9WgXcQ",
 		Zone: "Asia/Shanghai", Start: now - 600, End: now - 60, ClaimBy: now + 3600, Visible: true,
 		Config: model.Rules{Replies: true, ExcludeOwner: true, Keyword: "hello"},
-		Awards: []model.AwardInput{{PrizeID: id, Name: "First", Quantity: 1}, {PrizeID: id, Name: "Second", Quantity: 1}},
+		Awards: []model.Award{{Name: "First", Prize: " Gift card ", Quantity: 1}, {Name: "Second", Prize: "Sticker pack", Quantity: 1}},
+	}
+	for _, award := range []model.Award{{Name: "First", Quantity: 1}, {Prize: "Gift card", Quantity: 1}, {Name: "First", Prize: "Gift card"}} {
+		invalid := input
+		invalid.Slug = "invalid-award"
+		invalid.Awards = []model.Award{award}
+		_, err := s.SaveEvent(ctx, admin, "", invalid)
+		requireKey(t, err, "invalid")
 	}
 	eventID, err := s.SaveEvent(ctx, admin, "", input)
 	check(t, err)
@@ -175,6 +175,18 @@ func TestGiveawayLifecycle(t *testing.T) {
 			t.Fatalf("winning comment snapshot differs from the sampled comment: %+v", winner)
 		}
 	}
+	prizes := map[string]string{}
+	for _, winner := range winners {
+		prizes[winner.AwardName] = winner.PrizeName
+	}
+	if prizes["First"] != "Gift card" || prizes["Second"] != "Sticker pack" {
+		t.Fatalf("award prize text was not kept with the winners: %+v", prizes)
+	}
+	wins, err := s.Wins(ctx)
+	check(t, err)
+	if len(wins) != 2 || wins[0].Status != "unpublished" {
+		t.Fatalf("unpublished winners are not marked in the admin view: %+v", wins)
+	}
 	check(t, s.PublishResults(ctx, admin, eventID))
 	check(t, s.PublishResults(ctx, admin, eventID))
 	public, err = s.PublicEvent(ctx, input.Slug)
@@ -184,46 +196,34 @@ func TestGiveawayLifecycle(t *testing.T) {
 			t.Fatalf("published comment or original timestamp is missing: %+v", winner)
 		}
 	}
-	data, err := json.Marshal(public)
+	results, err := s.PublicResults(ctx)
 	check(t, err)
-	for _, secret := range []string{a, b, "AlanTechnology", "LuckyUser", "commentId", "channelHash", "PRIVATE-A", "PRIVATE-B", winners[0].ID} {
+	if len(results) != 1 || results[0].Slug != input.Slug || len(results[0].Winners) != len(winners) {
+		t.Fatalf("published results missing from the public winners page: %+v", results)
+	}
+	data, err := json.Marshal([]any{public, results})
+	check(t, err)
+	for _, secret := range []string{a, b, "AlanTechnology", "LuckyUser", "commentId", "channelHash", winners[0].ID} {
 		if strings.Contains(string(data), secret) {
 			t.Fatalf("public data leaked %s", secret)
 		}
 	}
-	first := winners[0]
-	_, err = s.Claim(ctx, []string{s.fingerprint("channel", c)}, first.ID, "", true)
-	requireKey(t, err, "notFound")
-	identity := []string{first.ChannelHash}
-	var value atomic.Value
-	runTogether(t, func() error {
-		prize, err := s.Claim(ctx, identity, first.ID, "", true)
-		if err != nil {
-			return err
-		}
-		if old := value.Load(); old != nil && old != prize.Value {
-			return fmt.Errorf("different codes assigned")
-		}
-		value.Store(prize.Value)
-		return nil
-	})
-	code, err := s.Claim(ctx, identity, first.ID, "", false)
+	wins, err = s.Wins(ctx)
 	check(t, err)
-	if code.Value != "PRIVATE-A" && code.Value != "PRIVATE-B" {
-		t.Fatalf("invalid code: %+v", code)
+	for _, win := range wins {
+		if win.Status != "published" || (win.Name != "AlanTechnology" && win.Name != "LuckyUser") ||
+			!strings.Contains(win.CommentURL, "lc="+map[string]string{"AlanTechnology": "a1", "LuckyUser": "reply"}[win.Name]) {
+			t.Fatalf("admin view cannot identify the winner who gets in touch: %+v", win)
+		}
 	}
 	s.now = func() time.Time { return time.Unix(now+3605, 0) }
-	_, err = s.Claim(ctx, []string{winners[1].ChannelHash}, winners[1].ID, "", true)
-	requireKey(t, err, "expired")
-	check(t, s.Maintain(ctx))
-	_, err = s.db.WinnerInventory(ctx, sql.NullString{String: winners[1].ID, Valid: true})
-	if !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("unclaimed stock was not released: %v", err)
+	public, err = s.PublicEvent(ctx, input.Slug)
+	check(t, err)
+	if public.Status != "completed" {
+		t.Fatalf("event did not complete after the claim deadline: %s", public.Status)
 	}
 	s.now = func() time.Time { return time.Unix(now+int64(retention.Seconds())+10, 0) }
 	check(t, s.Maintain(ctx))
-	_, err = s.Claim(ctx, identity, first.ID, "", false)
-	requireKey(t, err, "noContent")
 	comments, err := s.Comments(ctx, eventID, "", 1)
 	check(t, err)
 	if len(comments) != 5 {
@@ -253,11 +253,9 @@ func TestWinningCommentSurvivesSourceRemoval(t *testing.T) {
 	s, ctx, admin := setup(t)
 	s.YT.Key = ""
 	now := s.seconds()
-	prize, err := s.SavePrize(ctx, admin, "", model.PrizeInput{Name: "Comment test", Kind: "text", Content: "Private prize", Enabled: true})
-	check(t, err)
 	event, err := s.SaveEvent(ctx, admin, "", model.EventInput{
 		Title: "Snapshot test", Slug: "snapshot-test", Video: "dQw4w9WgXcQ", Start: now - 300, End: now - 10, ClaimBy: now + 3600, Visible: true,
-		Awards: []model.AwardInput{{PrizeID: prize, Name: "Test prize", Quantity: 1}},
+		Awards: []model.Award{{Name: "Test prize", Prize: "Comment test", Quantity: 1}},
 	})
 	check(t, err)
 	check(t, s.PublishEvent(ctx, admin, event))
@@ -275,12 +273,16 @@ func TestWinningCommentSurvivesSourceRemoval(t *testing.T) {
 	if len(public.Winners) != 1 || public.Winners[0].Comment != body || public.Winners[0].CommentPublishedAt != now-123 {
 		t.Fatalf("public winning comment lost with its source: %+v", public.Winners)
 	}
-	for _, adminView := range []bool{false, true} {
-		wins, err := s.Wins(ctx, []string{identity}, adminView)
-		check(t, err)
-		if len(wins) != 1 || wins[0].Comment != body || wins[0].CommentPublishedAt != now-123 {
-			t.Fatalf("winning comment missing in admin=%t view: %+v", adminView, wins)
-		}
+	wins, err := s.Wins(ctx)
+	check(t, err)
+	if len(wins) != 1 || wins[0].Comment != body || wins[0].CommentPublishedAt != now-123 {
+		t.Fatalf("winning comment missing in the admin view: %+v", wins)
+	}
+	results, err := s.PublicResults(ctx)
+	check(t, err)
+	if len(results) != 1 || len(results[0].Winners) != 1 || results[0].Winners[0].Comment != body ||
+		results[0].Winners[0].Prize != "Comment test" {
+		t.Fatalf("winning comment missing on the public winners page: %+v", results)
 	}
 }
 
@@ -301,56 +303,6 @@ func runTogether(t *testing.T, operation func() error) {
 type transport func(*http.Request) (*http.Response, error)
 
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-func TestOAuthStateAndIdentity(t *testing.T) {
-	s, ctx, _ := setup(t)
-	channel := "UC" + strings.Repeat("c", 22)
-	tokens := 0
-	s.YT.Client = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		w := httptest.NewRecorder()
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Host {
-		case "oauth2.googleapis.com":
-			tokens++
-			if err := r.ParseForm(); err != nil {
-				return nil, err
-			}
-			if r.Form.Get("code_verifier") == "" {
-				return nil, errors.New("missing PKCE verifier")
-			}
-			_, _ = fmt.Fprint(w, `{"access_token":"google-test","token_type":"Bearer","expires_in":3600}`)
-		default:
-			if r.URL.Query().Get("mine") != "true" || r.Header.Get("Authorization") != "Bearer google-test" {
-				return nil, errors.New("invalid channel identity request")
-			}
-			_, _ = fmt.Fprintf(w, `{"items":[{"id":%q}]}`, channel)
-		}
-		return w.Result(), nil
-	})}
-	dest, state, err := s.BeginOAuth(ctx, "/zh-cn/my/prizes")
-	check(t, err)
-	u, err := url.Parse(dest)
-	check(t, err)
-	if u.Query().Get("code_challenge_method") != "S256" {
-		t.Fatal("missing S256")
-	}
-	_, err = s.OAuthCallback(ctx, "other", state, "code")
-	requireKey(t, err, "oauthState")
-	completed, err := s.OAuthCallback(ctx, state, state, "code")
-	check(t, err)
-	if completed.ReturnPath != "/zh-cn/my/prizes" || completed.Purpose != ClaimOAuth || tokens != 1 {
-		t.Fatalf("invalid callback: %s, exchanges %d", completed.ReturnPath, tokens)
-	}
-	_, err = s.OAuthCallback(ctx, state, state, "code")
-	requireKey(t, err, "oauthState")
-	identity, err := s.ClaimIdentity(ctx, completed.Token)
-	check(t, err)
-	if len(identity) != 1 || identity[0] != s.fingerprint("channel", channel) {
-		t.Fatalf("invalid identity: %#v", identity)
-	}
-	_, err = s.User(ctx, completed.Token)
-	requireKey(t, err, "unauthenticated")
-}
 
 func TestVideoParsingAndMask(t *testing.T) {
 	for _, input := range []string{"dQw4w9WgXcQ", "youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ",

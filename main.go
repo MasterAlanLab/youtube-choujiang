@@ -49,9 +49,6 @@ func run() error {
 	defer stop()
 	s := service.New(ctx, repo.New(pool, cfg.Driver), cfg)
 	s.StartMaintenance(ctx)
-	if cfg.MemoryKey {
-		slog.Info("private prize storage needs a persistent DATA_ENCRYPTION_KEY")
-	}
 	e := echo.New()
 	e.Use(middleware.Recover())
 	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{

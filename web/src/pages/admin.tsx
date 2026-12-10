@@ -1,16 +1,12 @@
 import {
-  Bell,
   CalendarDays,
   ClipboardList,
-  Gift,
   LayoutDashboard,
   LogOut,
   LogIn,
   Menu,
-  Package,
   Plus,
   Settings as Gear,
-  Ticket,
   Trophy,
   UserRound,
   X,
@@ -18,14 +14,7 @@ import {
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router";
 import { type JSX } from "@solidjs/web";
 import { For, Show, createEffect, createSignal, onSettled } from "solid-js";
-import type {
-  AdminEvent,
-  Audit,
-  Session,
-  Settings,
-  Stock,
-  Win,
-} from "../api/types";
+import type { AdminEvent, Audit, Session, Settings, Win } from "../api/types";
 import {
   Empty,
   LanguageMenu,
@@ -54,16 +43,7 @@ const navigation = [
     "adminOperations",
     [
       ["events", "/events", CalendarDays],
-      ["prizes", "/prizes", Gift],
-      ["inventory", "/inventory", Package],
-    ],
-  ],
-  [
-    "adminRecords",
-    [
       ["winners", "/winners", Trophy],
-      ["claims", "/claims", Ticket],
-      ["notifications", "/notifications", Bell],
     ],
   ],
   [
@@ -86,7 +66,7 @@ function AdminNavigation(props: {
   const link = ([label, href, Icon]: readonly [
     string,
     string,
-    typeof Gift,
+    typeof Trophy,
   ]) => {
     const url = () => path("/admin" + href);
     const current = () =>
@@ -401,9 +381,8 @@ function EventsTable(props: { items?: AdminEvent[]; readOnly?: boolean }) {
 }
 
 export function Dashboard() {
-  const { t, lang } = useLocale();
+  const { t } = useLocale();
   const events = useData(() => request<AdminEvent[]>("/admin/giveaways"));
-  const stock = useData(() => request<Stock[]>("/admin/inventory"));
   const wins = useData(() => request<Win[]>("/admin/winners"));
   const metrics = () => [
     { label: "total", value: events.value()?.length },
@@ -413,42 +392,20 @@ export function Dashboard() {
         .length,
     },
     {
-      label: "stockAvailable",
-      value: stock.value()?.filter((row) => row.status === "available").length,
+      label: "awaitingDraw",
+      value: events.value()?.filter((event) => event.status === "ended").length,
     },
-    {
-      label: "pendingPrizes",
-      value: wins.value()?.filter((row) => row.status === "unclaimed").length,
-    },
+    { label: "winnerCount", value: wins.value()?.length },
   ];
-  const anchor = new Date();
-  anchor.setUTCHours(0, 0, 0, 0);
-  const days = () =>
-    Array.from({ length: 7 }, (_, index) => {
-      const time = anchor.getTime() / 1000 - (6 - index) * 86400;
-      const count =
-        wins
-          .value()
-          ?.filter((w) => w.claimedAt >= time && w.claimedAt < time + 86400)
-          .length ?? 0;
-      const day = new Intl.DateTimeFormat(lang(), {
-        timeZone: "UTC",
-        month: "numeric",
-        day: "numeric",
-      }).format(time * 1000);
-      return { count, day };
-    });
-  const peak = () => Math.max(0, ...days().map((day) => day.count));
   const errors = () =>
     events.value()?.filter((event) => event.syncState === "failed") ?? [];
   return (
     <>
       <AdminPageHeader title={t("dashboard")} />
       <Problem
-        error={events.error() || stock.error() || wins.error()}
+        error={events.error() || wins.error()}
         retry={() => {
           events.reload();
-          stock.reload();
           wins.reload();
         }}
       />
@@ -479,7 +436,7 @@ export function Dashboard() {
         <aside class="admin-dashboard-side">
           <section class="admin-surface">
             <div class="admin-section-heading">
-              <h2>{t("claimChart")}</h2>
+              <h2>{t("recentWinners")}</h2>
             </div>
             <Show
               when={!wins.loading() && !wins.error()}
@@ -490,34 +447,23 @@ export function Dashboard() {
               }
             >
               <Show
-                when={peak()}
+                when={wins.value()?.length}
                 fallback={
-                  <p class="admin-section-empty">{t("noClaimsThisWeek")}</p>
+                  <p class="admin-section-empty">{t("noWinnersYet")}</p>
                 }
               >
-                <div class="claim-chart" role="list">
-                  <For each={days()}>
-                    {(bar) => (
-                      <div
-                        class="chart-day"
-                        role="listitem"
-                        aria-label={bar.day + " · " + bar.count}
-                      >
-                        <div class="chart-bar-area">
-                          <span>{bar.count}</span>
-                          <div
-                            class="chart-bar"
-                            style={{
-                              height:
-                                Math.max(2, (bar.count / peak()) * 84) + "px",
-                            }}
-                          />
-                        </div>
-                        <small>{bar.day}</small>
-                      </div>
+                <ul class="admin-issue-list">
+                  <For each={wins.value()?.slice(0, 5)}>
+                    {(row) => (
+                      <li>
+                        <strong>{row.name}</strong>
+                        <small class="table-note">
+                          {row.prize} · {row.event}
+                        </small>
+                      </li>
                     )}
                   </For>
-                </div>
+                </ul>
               </Show>
             </Show>
           </section>
@@ -712,11 +658,25 @@ export function AdminSettings() {
                   <code>.env · YOUTUBE_API_KEY</code>
                 </small>
               </dd>
-              <dt>{t("youtubeOAuth")}</dt>
+              <dt>{t("googleLogin")}</dt>
               <dd>
                 {t(setting().oauth ? "configured" : "notConfigured")}
                 <small class="table-note">
                   <code>.env · GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET</code>
+                </small>
+              </dd>
+              <dt>{t("prizeContactEmail")}</dt>
+              <dd>
+                {setting().prizeEmail || "—"}
+                <small class="table-note">
+                  <code>.env · PRIZE_CONTACT_EMAIL</code>
+                </small>
+              </dd>
+              <dt>{t("prizeContactTelegram")}</dt>
+              <dd>
+                {setting().prizeTelegram || "—"}
+                <small class="table-note">
+                  <code>.env · PRIZE_CONTACT_TELEGRAM</code>
                 </small>
               </dd>
             </dl>

@@ -20,18 +20,11 @@ type AuditLog struct {
 type Award struct {
 	ID         string
 	GiveawayID string
-	PrizeID    string
 	Name       string
 	Quantity   int64
 	Position   int64
 	DeletedAt  sql.NullInt64
-}
-
-type ClaimSession struct {
-	Token     string
-	Identity  string
-	ExpiresAt int64
-	DeletedAt sql.NullInt64
+	Prize      string
 }
 
 type Comment struct {
@@ -86,19 +79,6 @@ type Giveaway struct {
 	DeletedAt     sql.NullInt64
 }
 
-type Inventory struct {
-	ID          string
-	PrizeID     string
-	Fingerprint string
-	Secret      string
-	Expiry      int64
-	WinnerID    sql.NullString
-	ClaimedAt   int64
-	Enabled     bool
-	CreatedAt   int64
-	DeletedAt   sql.NullInt64
-}
-
 type OauthFlow struct {
 	StateHash  string
 	Verifier   string
@@ -107,23 +87,6 @@ type OauthFlow struct {
 	DeletedAt  sql.NullInt64
 	Purpose    string
 	Nonce      string
-}
-
-type Prize struct {
-	ID           string
-	Name         string
-	Image        string
-	Summary      string
-	Description  string
-	ValueLabel   string
-	Kind         string
-	Instructions string
-	Expiry       int64
-	Secret       string
-	Enabled      bool
-	CreatedAt    int64
-	UpdatedAt    int64
-	DeletedAt    sql.NullInt64
 }
 
 type Session struct {
@@ -148,24 +111,14 @@ type Winner struct {
 	ID                 string
 	GiveawayID         string
 	AwardID            string
-	PrizeID            string
 	AwardName          string
 	PrizeName          string
-	PrizeImage         string
-	Kind               string
-	Instructions       string
-	PrizeExpiry        int64
-	Secret             string
 	ChannelHash        string
 	Author             string
 	MaskedName         string
 	CommentID          string
 	Position           int64
 	DrawnAt            int64
-	ClaimedAt          int64
-	FulfilledAt        int64
-	NotifiedAt         int64
-	Contact            string
 	DeletedAt          sql.NullInt64
 	CommentBody        string
 	CommentPublishedAt int64

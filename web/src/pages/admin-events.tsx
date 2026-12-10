@@ -8,13 +8,7 @@ import {
 } from "@lucide/solid";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { For, Show, createEffect, createSignal } from "solid-js";
-import type {
-  AdminEvent,
-  AwardInput,
-  Comment,
-  EventInput,
-  Prize,
-} from "../api/types";
+import type { AdminEvent, Award, Comment, EventInput } from "../api/types";
 import {
   AdminConfirm,
   AdminDialog,
@@ -27,7 +21,7 @@ import { useLocale } from "../i18n";
 import { ApiError, request } from "../lib/client";
 import { createAsyncAction, useData } from "../lib/state";
 import { dateInput, parseDateInput, when } from "../lib/time";
-import { WinnerTable } from "./admin-prizes";
+import { WinnerTable } from "./admin-winners";
 
 const workspaceTabs = [
   "basics",
@@ -35,7 +29,6 @@ const workspaceTabs = [
   "candidates",
   "draw",
   "results",
-  "claims",
 ] as const;
 type WorkspaceTab = (typeof workspaceTabs)[number];
 type EventAction = { label: string; command: string; destructive?: boolean };
@@ -296,11 +289,8 @@ function EventWorkspace(props: { id: string }) {
                 </Show>
               </section>
             </Show>
-            <Show when={tab() === "results" || tab() === "claims"}>
-              <WinnerTable
-                eventId={props.id}
-                mode={tab() === "claims" ? "claims" : "winners"}
-              />
+            <Show when={tab() === "results"}>
+              <WinnerTable eventId={props.id} />
             </Show>
             <Show when={editing()}>
               <EventForm
@@ -401,7 +391,7 @@ function EventOverview(props: { event: AdminEvent; cancel?: () => void }) {
               {(award) => (
                 <tr>
                   <td>{award.name}</td>
-                  <td>{award.prizeName}</td>
+                  <td>{award.prize}</td>
                   <td>{award.quantity}</td>
                 </tr>
               )}
@@ -431,16 +421,13 @@ function EventForm(props: {
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
-  const { t, path } = useLocale();
-  const prizes = useData(() => request<Prize[]>("/admin/prizes"));
+  const { t } = useLocale();
   const history = useData(() => request<AdminEvent[]>("/admin/giveaways"));
   const action = createAsyncAction();
   const [step, setStep] = createSignal(0);
   const [problem, setProblem] = createSignal("");
   const [zone, setZone] = createSignal(props.event?.zone ?? "Asia/Shanghai");
-  const [awards, setAwards] = createSignal<AwardInput[]>(
-    props.event?.awards ?? [],
-  );
+  const [awards, setAwards] = createSignal<Award[]>(props.event?.awards ?? []);
   const [editAward, setEditAward] = createSignal<number>();
   const [historyEnabled, setHistoryEnabled] = createSignal(
     props.event?.config.history ?? false,
@@ -718,39 +705,13 @@ function EventForm(props: {
             <button
               type="button"
               class="button-secondary button-small"
-              disabled={!prizes.value()?.some((item) => item.enabled)}
               onClick={() => setEditAward(-1)}
             >
               <Plus size={16} />
               {t("addAward")}
             </button>
           </div>
-          <Problem error={prizes.error()} retry={prizes.reload} />
-          <Show
-            when={
-              prizes.value() && !prizes.value()?.some((item) => item.enabled)
-            }
-          >
-            <div class="admin-section-callout">
-              <p>{t("noAvailablePrizes")}</p>
-              <a
-                class="admin-row-action"
-                href={path("/admin/prizes")}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {t("prizes")}
-                <ArrowUpRight size={14} />
-              </a>
-              <button
-                class="admin-row-action"
-                type="button"
-                onClick={prizes.reload}
-              >
-                {t("retry")}
-              </button>
-            </div>
-          </Show>
+          <p class="table-note">{t("awardHelp")}</p>
           <div class="table-scroller admin-award-table">
             <table class="data-table">
               <thead>
@@ -775,10 +736,7 @@ function EventForm(props: {
                   {(award, i) => (
                     <tr>
                       <td>{award.name}</td>
-                      <td>
-                        {prizes.value()?.find((p) => p.id === award.prizeId)
-                          ?.name ?? "—"}
-                      </td>
+                      <td>{award.prize}</td>
                       <td>{award.quantity}</td>
                       <td class="admin-column-actions">
                         <div class="table-actions">
@@ -971,7 +929,6 @@ function EventForm(props: {
       <Show when={editAward() !== undefined}>
         <AwardForm
           current={awards()[editAward() ?? -1]}
-          prizes={prizes.value() ?? []}
           onClose={() => setEditAward(undefined)}
           onSave={(item) => {
             const index = editAward();
@@ -991,10 +948,9 @@ function EventForm(props: {
 }
 
 function AwardForm(props: {
-  current?: AwardInput;
-  prizes: Prize[];
+  current?: Award;
   onClose: () => void;
-  onSave: (input: AwardInput) => void;
+  onSave: (input: Award) => void;
 }) {
   const { t } = useLocale();
   const submit = (event: SubmitEvent & { currentTarget: HTMLFormElement }) => {
@@ -1002,7 +958,7 @@ function AwardForm(props: {
     const form = new FormData(event.currentTarget);
     props.onSave({
       name: String(form.get("name") ?? "").trim(),
-      prizeId: String(form.get("prize") ?? ""),
+      prize: String(form.get("prize") ?? "").trim(),
       quantity: Number(form.get("quantity")),
     });
   };
@@ -1018,24 +974,20 @@ function AwardForm(props: {
               class="field"
               name="name"
               required
+              maxlength="200"
+              placeholder={t("awardNamePlaceholder")}
               value={props.current?.name ?? ""}
             />
           </Field>
           <Field label={t("prizeName")}>
-            <select class="field" name="prize" required>
-              <option value="">{t("selectPrize")}</option>
-              <For each={props.prizes}>
-                {(prize) => (
-                  <option
-                    value={prize.id}
-                    selected={props.current?.prizeId === prize.id}
-                    disabled={!prize.enabled}
-                  >
-                    {prize.name}
-                  </option>
-                )}
-              </For>
-            </select>
+            <input
+              class="field"
+              name="prize"
+              required
+              maxlength="500"
+              placeholder={t("prizePlaceholder")}
+              value={props.current?.prize ?? ""}
+            />
           </Field>
           <Field label={t("slots")}>
             <input

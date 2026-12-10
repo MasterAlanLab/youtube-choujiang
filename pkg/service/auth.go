@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"database/sql"
 	"errors"
-	"strings"
 	"time"
 
 	"giveaway/pkg/model"
@@ -15,14 +14,14 @@ import (
 	"golang.org/x/oauth2/google"
 )
 
-const ClaimTTL = 30 * time.Minute
 const FlowTTL = 10 * time.Minute
 
-const ClaimOAuth = "claim"
+// AdminOAuth is the only OAuth flow. Participants never sign in: winners are
+// published with their winning comment and contact the organizer directly.
 const AdminOAuth = "admin"
 
 type OAuthSession struct {
-	Token, ReturnPath, Purpose string
+	Token, ReturnPath string
 }
 
 func (s *Service) User(ctx context.Context, raw string) (repo.User, error) {
@@ -47,64 +46,37 @@ func (s *Service) OAuthEnabled() bool {
 	return s.Config.ClientID != "" && s.Config.ClientSecret != ""
 }
 
-func (s *Service) oauthConfig(purpose string) *oauth2.Config {
-	scopes := []string{"https://www.googleapis.com/auth/youtube.readonly"}
-	if purpose == AdminOAuth {
-		scopes = []string{"openid", "email", "profile"}
-	}
+func (s *Service) oauthConfig() *oauth2.Config {
 	return &oauth2.Config{ClientID: s.Config.ClientID, ClientSecret: s.Config.ClientSecret, Endpoint: google.Endpoint,
-		RedirectURL: s.Config.RedirectURI, Scopes: scopes}
+		RedirectURL: s.Config.RedirectURI, Scopes: []string{"openid", "email", "profile"}}
 }
 
-func (s *Service) BeginOAuth(ctx context.Context, returnPath string) (string, string, error) {
-	return s.beginOAuth(ctx, ClaimOAuth, returnPath)
+func OAuthReturnPath(raw string) string {
+	if raw == "/en/admin" || raw == "/zh-cn/admin" {
+		return raw
+	}
+	return "/admin"
 }
 
 func (s *Service) BeginGoogleOAuth(ctx context.Context, returnPath string) (string, string, error) {
-	return s.beginOAuth(ctx, AdminOAuth, returnPath)
-}
-
-func OAuthReturnPath(purpose, raw string) string {
-	if purpose == AdminOAuth {
-		if raw == "/en/admin" || raw == "/zh-cn/admin" {
-			return raw
-		}
-		return "/admin"
-	}
-	if raw == "/en/my/prizes" || raw == "/zh-cn/my/prizes" {
-		return raw
-	}
-	return "/my/prizes"
-}
-
-func (s *Service) beginOAuth(ctx context.Context, purpose, returnPath string) (string, string, error) {
 	if !s.OAuthEnabled() {
-		key := "oauthConfig"
-		if purpose == AdminOAuth {
-			key = "googleConfig"
-		}
-		return "", "", model.Fail(503, key)
+		return "", "", model.Fail(503, "googleConfig")
 	}
-	returnPath = OAuthReturnPath(purpose, returnPath)
-	state, verifier := token(), oauth2.GenerateVerifier()
-	nonce := ""
-	options := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("prompt", "select_account")}
-	if purpose == AdminOAuth {
-		nonce = token()
-		options = append(options, oauth2.SetAuthURLParam("nonce", nonce))
-	}
+	returnPath = OAuthReturnPath(returnPath)
+	state, verifier, nonce := token(), oauth2.GenerateVerifier(), token()
 	if err := s.db.CreateFlow(ctx, repo.CreateFlowParams{StateHash: hash(state), Verifier: verifier, ReturnPath: returnPath,
-		ExpiresAt: s.now().Add(FlowTTL).Unix(), Purpose: purpose, Nonce: nonce}); err != nil {
+		ExpiresAt: s.now().Add(FlowTTL).Unix(), Purpose: AdminOAuth, Nonce: nonce}); err != nil {
 		return "", "", err
 	}
-	dest := s.oauthConfig(purpose).AuthCodeURL(state, options...)
+	dest := s.oauthConfig().AuthCodeURL(state, oauth2.S256ChallengeOption(verifier),
+		oauth2.SetAuthURLParam("prompt", "select_account"), oauth2.SetAuthURLParam("nonce", nonce))
 	return dest, state, nil
 }
 
 func (s *Service) OAuthCallback(ctx context.Context, expected, state, code string) (OAuthSession, error) {
 	var result OAuthSession
 	if !s.OAuthEnabled() {
-		return result, model.Fail(503, "oauthConfig")
+		return result, model.Fail(503, "googleConfig")
 	}
 	if state == "" || !hmac.Equal([]byte(expected), []byte(state)) {
 		return result, model.Fail(400, "oauthState")
@@ -116,48 +88,18 @@ func (s *Service) OAuthCallback(ctx context.Context, expected, state, code strin
 	if err != nil {
 		return result, err
 	}
-	if flow.Purpose != ClaimOAuth && flow.Purpose != AdminOAuth {
+	if flow.Purpose != AdminOAuth {
 		return result, model.Fail(400, "oauthState")
 	}
-	result.Purpose, result.ReturnPath = flow.Purpose, OAuthReturnPath(flow.Purpose, flow.ReturnPath)
+	result.ReturnPath = OAuthReturnPath(flow.ReturnPath)
 	if code == "" {
 		return result, model.Fail(400, "oauthDenied")
 	}
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, s.YT.Client)
-	access, err := s.oauthConfig(flow.Purpose).Exchange(ctx, code, oauth2.VerifierOption(flow.Verifier))
+	access, err := s.oauthConfig().Exchange(ctx, code, oauth2.VerifierOption(flow.Verifier))
 	if err != nil {
 		return result, model.Fail(400, "oauthDenied")
 	}
-	if flow.Purpose == AdminOAuth {
-		result.Token, err = s.googleSession(ctx, access, flow.Nonce)
-		return result, err
-	}
-	channels, err := s.YT.Channels(ctx, access.AccessToken)
-	if err != nil {
-		return result, err
-	}
-	if len(channels) == 0 {
-		return result, model.Fail(400, "oauthChannel")
-	}
-	for i, channel := range channels {
-		channels[i] = s.fingerprint("channel", channel)
-	}
-	result.Token = token()
-	err = s.db.CreateClaimSession(ctx, repo.CreateClaimSessionParams{Token: hash(result.Token), Identity: strings.Join(channels, ","), ExpiresAt: s.now().Add(ClaimTTL).Unix()})
+	result.Token, err = s.googleSession(ctx, access, flow.Nonce)
 	return result, err
-}
-
-func (s *Service) ClaimIdentity(ctx context.Context, raw string) ([]string, error) {
-	if raw == "" {
-		return nil, model.Fail(401, "unauthenticated")
-	}
-	value, err := s.db.ClaimIdentity(ctx, repo.ClaimIdentityParams{Token: hash(raw), NowAt: s.seconds()})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, model.Fail(401, "unauthenticated")
-	}
-	return strings.Split(value, ","), err
-}
-
-func (s *Service) ClaimLogout(ctx context.Context, raw string) error {
-	return s.db.DeleteClaimSession(ctx, hash(raw))
 }

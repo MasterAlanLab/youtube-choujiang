@@ -1,5 +1,4 @@
 import {
-  ArrowDownRight,
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
@@ -7,15 +6,15 @@ import {
   Check,
   Clock3,
   Gift,
+  Mail,
   Play,
+  Send,
   Share2,
-  Ticket,
-  Trophy,
   UserRound,
 } from "@lucide/solid";
 import { useParams } from "@solidjs/router";
 import { For, Show, createSignal, onSettled } from "solid-js";
-import type { Event, Settings, Win, Content } from "../api/types";
+import type { Event, Settings } from "../api/types";
 import {
   Empty,
   Field,
@@ -27,9 +26,8 @@ import {
 } from "../components/common";
 import { useLocale } from "../i18n";
 import { WinnerComment } from "../components/winner-comment";
-import { PolicyNotice } from "../components/legal";
 import { request } from "../lib/client";
-import { createAsyncAction, useData } from "../lib/state";
+import { useData } from "../lib/state";
 import { duration, when } from "../lib/time";
 
 const stateFilters = [
@@ -99,7 +97,86 @@ function EventVideo(props: { event: Event }) {
   );
 }
 
-function EventCard(props: { event: Event; reload?: () => void }) {
+// Winners do not sign in. They find themselves on the published list and
+// contact the organizer through the channels configured in PRIZE_CONTACT_*.
+function ClaimContact(props: { settings?: Settings }) {
+  const { t } = useLocale();
+  const email = () => props.settings?.prizeEmail ?? "";
+  const telegram = () => props.settings?.prizeTelegram ?? "";
+  return (
+    <section class="claim-box claim-contact">
+      <h2>{t("howToClaim")}</h2>
+      <p>{t("claimHelp")}</p>
+      <Show when={props.settings}>
+        <Show
+          when={email() || telegram()}
+          fallback={<p>{t("claimContactFallback")}</p>}
+        >
+          <div class="contact-links">
+            <Show when={email()}>
+              <a class="contact-link" href={"mailto:" + email()}>
+                <Mail size={18} aria-hidden="true" />
+                <span>
+                  <small>{t("email")}</small>
+                  <strong>{email()}</strong>
+                </span>
+              </a>
+            </Show>
+            <Show when={telegram()}>
+              <a
+                class="contact-link"
+                href={telegram()}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Send size={18} aria-hidden="true" />
+                <span>
+                  <small>Telegram</small>
+                  <strong>{telegram().replace(/^https:\/\//, "")}</strong>
+                </span>
+              </a>
+            </Show>
+          </div>
+        </Show>
+      </Show>
+      <small>{t("claimNote")}</small>
+    </section>
+  );
+}
+
+function WinnerList(props: { event: Event }) {
+  return (
+    <For each={props.event.winners} fallback={<Empty />}>
+      {(winner) => (
+        <div class="winner-row">
+          <span class="avatar">
+            <UserRound size={17} />
+          </span>
+          <div class="winner-name">
+            <strong>{winner.name}</strong>
+            <span>
+              {winner.award && winner.award !== winner.prize
+                ? winner.award + " · "
+                : ""}
+              {winner.prize}
+            </span>
+            <WinnerComment
+              comment={winner.comment}
+              publishedAt={winner.commentPublishedAt}
+              zone={props.event.zone}
+            />
+          </div>
+        </div>
+      )}
+    </For>
+  );
+}
+
+function EventCard(props: {
+  event: Event;
+  settings?: Settings;
+  reload?: () => void;
+}) {
   const { lang, path, t } = useLocale();
   const [elapsed, setElapsed] = createSignal(0);
   const [shareState, setShareState] = createSignal<
@@ -200,51 +277,22 @@ function EventCard(props: { event: Event; reload?: () => void }) {
                   {t("people", { count: e().winners?.length ?? 0 })}
                 </strong>
               </div>
-              <div>
-                <span>{t("claimed")}</span>
-                <strong>
-                  {e().winners?.filter((w) =>
-                    ["claimed", "fulfilled", "processing"].includes(w.status),
-                  ).length ?? 0}{" "}
-                  / {e().winners?.length ?? 0}
-                </strong>
-              </div>
             </div>
+            <Show when={e().claimBy}>
+              <p class="date-line">
+                <CalendarClock size={16} />
+                <span>
+                  {t("claimBy")} · {when(e().claimBy, e().zone, lang())} (
+                  {e().zone})
+                </span>
+              </p>
+            </Show>
             <section class="result-list">
               <h2>{t("winners")}</h2>
-              <For each={e().winners} fallback={<Empty />}>
-                {(winner) => (
-                  <div class="winner-row">
-                    <span class="avatar">
-                      <UserRound size={17} />
-                    </span>
-                    <div class="winner-name">
-                      <strong>{winner.name}</strong>
-                      <span>
-                        {winner.award && winner.award !== winner.prize
-                          ? winner.award + " · "
-                          : ""}
-                        {winner.prize}
-                      </span>
-                      <WinnerComment
-                        comment={winner.comment}
-                        publishedAt={winner.commentPublishedAt}
-                        zone={e().zone}
-                      />
-                    </div>
-                    <Status value={winner.status} />
-                  </div>
-                )}
-              </For>
+              <WinnerList event={e()} />
             </section>
             <Show when={e().status === "published"}>
-              <a
-                class="button-red block-button result-claim"
-                href={path("/my/prizes")}
-              >
-                <Play size={20} />
-                {t("verify")}
-              </a>
+              <ClaimContact settings={props.settings} />
             </Show>
             <Show when={e().status === "completed"}>
               <p class="date-line">{t("completedHelp")}</p>
@@ -290,27 +338,17 @@ function EventCard(props: { event: Event; reload?: () => void }) {
           <For each={e().awards}>
             {(award) => (
               <div class="prize-row">
-                <Show
-                  when={award.image}
-                  fallback={
-                    <span class="prize-icon">
-                      <Gift size={22} />
-                    </span>
-                  }
-                >
-                  <img class="prize-icon" src={award.image} alt="" />
-                </Show>
+                <span class="prize-icon">
+                  <Gift size={22} />
+                </span>
                 <div>
                   <h3>
-                    {award.name && award.name !== award.prizeName
+                    {award.name && award.name !== award.prize
                       ? award.name + " · "
                       : ""}
-                    {award.prizeName}
+                    {award.prize}
                   </h3>
-                  <p>
-                    {t("quantityText", { count: award.quantity })}
-                    {award.valueLabel ? " · " + award.valueLabel : ""}
-                  </p>
+                  <p>{t("quantityText", { count: award.quantity })}</p>
                 </div>
               </div>
             )}
@@ -431,7 +469,7 @@ export function Home() {
                     <div>
                       <Status value={item.status} />
                       <h2>{item.title}</h2>
-                      <p>{item.awards.map((a) => a.prizeName).join(" · ")}</p>
+                      <p>{item.awards.map((a) => a.prize).join(" · ")}</p>
                       <span class="tile-date">
                         {t("ends")} · {when(item.end, item.zone, lang())} ·{" "}
                         {t("people", { count: item.slots })}
@@ -473,229 +511,69 @@ export function Detail() {
             </Show>
           }
         >
-          {(item) => <EventCard event={item} reload={data.reload} />}
+          {(item) => (
+            <EventCard
+              event={item}
+              settings={settings.value()}
+              reload={data.reload}
+            />
+          )}
         </Show>
       </main>
     </>
   );
 }
 
-export function MyPrizes() {
-  const { t, path } = useLocale();
+export function Winners() {
+  const { t, path, lang } = useLocale();
   const settings = useData(() => request<Settings>("/settings"));
-  const data = useData(() => request<Win[]>("/me/prizes"));
-  const action = createAsyncAction();
-  const oauthFailure = () =>
-    new URLSearchParams(window.location.search).get("oauth");
-  const switchAccount = () =>
-    action.run(async () => {
-      await request("/auth/youtube/logout", "POST", {});
-      data.reload();
-      if (settings.value()?.oauth) window.location.href = oauthLink();
-    });
-  const oauthLink = () =>
-    "/api/v1/auth/youtube?return=" + encodeURIComponent(path("/my/prizes"));
+  const data = useData(() => request<Event[]>("/winners"));
   return (
     <>
       <Header brand={settings.value()?.name} />
       <main class="shell public-main">
-        <div class="panel page-panel">
-          <div class="row spread">
-            <h1>{t("my")}</h1>
-            <Show when={data.value() && !data.error()}>
-              <button
-                class="button-secondary button-small"
-                onClick={() => void switchAccount()}
-                disabled={action.pending()}
-              >
-                {t("switchChannel")}
-              </button>
-            </Show>
-          </div>
-          <Problem error={action.error()} />
-          <Show when={oauthFailure()}>
-            {(key) => (
-              <p class="notice error" role="alert">
-                {t(key())}
-              </p>
-            )}
-          </Show>
-          <Show when={data.loading() && !data.value()}>
-            <Skeleton />
-          </Show>
-          <Show when={data.error()?.status === 401}>
-            <div class="claim-box">
-              <Show
-                when={settings.value()?.oauth}
-                fallback={<p class="notice">{t("oauthConfig")}</p>}
-              >
-                <small>{t("dataUse")}</small>
-                <PolicyNotice privacy={settings.value()?.privacy} />
-                <a
-                  class="button-red block-button"
-                  href={oauthLink()}
-                  target="_self"
-                >
-                  <Play size={19} />
-                  {t("verify")}
-                </a>
-              </Show>
-            </div>
-          </Show>
-          <Show when={data.error() && data.error()?.status !== 401}>
+        <div class="page-heading">
+          <h1>{t("winners")}</h1>
+        </div>
+        <div class="event-stack">
+          <ClaimContact settings={settings.value()} />
+          <Show when={!data.loading() || data.value()} fallback={<Skeleton />}>
             <Problem error={data.error()} retry={data.reload} />
-          </Show>
-          <Show when={data.value() && !data.error()}>
-            <For each={data.value()} fallback={<Empty>{t("noWins")}</Empty>}>
-              {(win) => <ClaimRow win={win} />}
-            </For>
-          </Show>
-          <Show when={settings.value()?.privacy}>
-            <a
-              class="quiet-button policy-link"
-              href={settings.value()?.privacy}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {t("privacy")}
-            </a>
+            <Show when={!data.error()}>
+              <For
+                each={data.value()}
+                fallback={<Empty>{t("noResults")}</Empty>}
+              >
+                {(item) => (
+                  <section class="panel page-panel">
+                    <div class="row spread">
+                      <h2>
+                        <a href={path("/giveaways/" + item.slug)}>
+                          {item.title}
+                        </a>
+                      </h2>
+                      <Status value={item.status} />
+                    </div>
+                    <Show when={item.claimBy}>
+                      <p class="date-line">
+                        <CalendarClock size={16} />
+                        <span>
+                          {t("claimBy")} ·{" "}
+                          {when(item.claimBy, item.zone, lang())} ({item.zone})
+                        </span>
+                      </p>
+                    </Show>
+                    <div>
+                      <WinnerList event={item} />
+                    </div>
+                  </section>
+                )}
+              </For>
+            </Show>
           </Show>
         </div>
       </main>
     </>
-  );
-}
-
-function ClaimRow(props: { win: Win }) {
-  const { t, lang, path } = useLocale();
-  const action = createAsyncAction();
-  const [contact, setContact] = createSignal("");
-  const [content, setContent] = createSignal<Content>();
-  const [manual, setManual] = createSignal(false);
-  const [copied, setCopied] = createSignal("");
-  const win = () => props.win;
-  const pending = () => win().status === "unclaimed" && !content();
-  const showContent = () =>
-    action.run(async () => {
-      const root = "/me/prizes/" + win().id;
-      const response = pending()
-        ? await request<Content>(root + "/claim", "POST", {
-            contact: contact(),
-          })
-        : await request<Content>(root + "/content");
-      setContent(response);
-      setContact("");
-      setManual(false);
-    });
-  const copy = async (value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(t("copied"));
-    } catch {
-      setCopied(t("copyError"));
-    }
-  };
-  return (
-    <section class="claim-row">
-      <div class="prize-row">
-        <span class="prize-icon">
-          {win().kind === "code" ? <Ticket size={21} /> : <Trophy size={21} />}
-        </span>
-        <div>
-          <h2>{win().prize}</h2>
-          <p>
-            <a href={path("/giveaways/" + win().slug)}>{win().event}</a> ·{" "}
-            {win().award}
-          </p>
-          <Show when={win().claimBy}>
-            <p>
-              {t("claimBy")} · {when(win().claimBy, win().zone, lang())}
-            </p>
-          </Show>
-        </div>
-        <Status
-          value={
-            content()
-              ? win().kind === "manual"
-                ? "processing"
-                : "claimed"
-              : win().status
-          }
-        />
-      </div>
-      <WinnerComment
-        comment={win().comment}
-        publishedAt={win().commentPublishedAt}
-        zone={win().zone}
-      />
-      <Problem error={action.error()} />
-      <Show when={manual()}>
-        <Field label={t("privateInfo")}>
-          <textarea
-            class="field"
-            value={contact()}
-            onInput={(e) => setContact(e.currentTarget.value)}
-            maxlength={2000}
-          />
-        </Field>
-      </Show>
-      <Show when={!content() && win().status !== "expired"}>
-        <button
-          class={pending() ? "button-red" : "button-secondary"}
-          type="button"
-          disabled={action.pending() || (manual() && !contact().trim())}
-          onClick={() =>
-            pending() && win().kind === "manual" && !manual()
-              ? setManual(true)
-              : void showContent()
-          }
-        >
-          {t(pending() ? "claim" : "viewPrize")}
-          <ArrowDownRight size={16} />
-        </button>
-      </Show>
-      <Show when={content()}>
-        {(details) => (
-          <div class="claim-box">
-            <Show when={details().value}>
-              {(value) => (
-                <>
-                  <code class="secret-value">{value()}</code>
-                  <div class="button-row">
-                    <button
-                      class="button-secondary"
-                      onClick={() => void copy(value())}
-                    >
-                      {t("copy")}
-                    </button>
-                    <Show when={details().kind === "link"}>
-                      <a
-                        class="button-primary"
-                        href={value()}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {t("openLink")}
-                      </a>
-                    </Show>
-                  </div>
-                </>
-              )}
-            </Show>
-            <p>{details().instructions}</p>
-            <Show when={details().expiry}>
-              <p>
-                {t("prizeExpiry")} ·{" "}
-                {when(details().expiry, win().zone, lang())}
-              </p>
-            </Show>
-            <Show when={copied()}>
-              <small role="status">{copied()}</small>
-            </Show>
-          </div>
-        )}
-      </Show>
-    </section>
   );
 }
 

@@ -1,34 +1,11 @@
 package model
 
-type PrizeInput struct {
-	Name         string `json:"name"`
-	Image        string `json:"image"`
-	Summary      string `json:"summary"`
-	Description  string `json:"description"`
-	ValueLabel   string `json:"valueLabel"`
-	Kind         string `json:"kind"`
-	Instructions string `json:"instructions"`
-	Expiry       int64  `json:"expiry"`
-	Content      string `json:"content"`
-	Enabled      bool   `json:"enabled"`
-}
-type Prize struct {
-	PrizeInput
-	ID         string `json:"id"`
-	HasContent bool   `json:"hasContent"`
-}
-type AwardInput struct {
-	PrizeID  string `json:"prizeId,omitempty"`
-	Name     string `json:"name"`
-	Quantity int64  `json:"quantity"`
-}
+// Award is one prize tier of a giveaway. Prize describes what the winners
+// receive; the organizer sends it personally after a winner gets in touch.
 type Award struct {
-	AwardInput
-	PrizeName   string `json:"prizeName"`
-	Image       string `json:"image"`
-	Summary     string `json:"summary"`
-	Description string `json:"description"`
-	ValueLabel  string `json:"valueLabel"`
+	Name     string `json:"name"`
+	Prize    string `json:"prize"`
+	Quantity int64  `json:"quantity"`
 }
 type Rules struct {
 	Replies          bool     `json:"replies"`
@@ -42,22 +19,22 @@ type Rules struct {
 	HistoryTo        int64    `json:"historyTo"`
 }
 type EventInput struct {
-	Slug        string       `json:"slug"`
-	Title       string       `json:"title"`
-	Organizer   string       `json:"organizer"`
-	Cover       string       `json:"cover"`
-	Summary     string       `json:"summary"`
-	Description string       `json:"description"`
-	Rules       string       `json:"rules"`
-	Video       string       `json:"video"`
-	Zone        string       `json:"zone"`
-	Start       int64        `json:"start"`
-	End         int64        `json:"end"`
-	DrawAt      int64        `json:"drawAt"`
-	ClaimBy     int64        `json:"claimBy"`
-	Visible     bool         `json:"visible"`
-	Config      Rules        `json:"config"`
-	Awards      []AwardInput `json:"awards"`
+	Slug        string  `json:"slug"`
+	Title       string  `json:"title"`
+	Organizer   string  `json:"organizer"`
+	Cover       string  `json:"cover"`
+	Summary     string  `json:"summary"`
+	Description string  `json:"description"`
+	Rules       string  `json:"rules"`
+	Video       string  `json:"video"`
+	Zone        string  `json:"zone"`
+	Start       int64   `json:"start"`
+	End         int64   `json:"end"`
+	DrawAt      int64   `json:"drawAt"`
+	ClaimBy     int64   `json:"claimBy"`
+	Visible     bool    `json:"visible"`
+	Config      Rules   `json:"config"`
+	Awards      []Award `json:"awards"`
 }
 type Event struct {
 	ID          string         `json:"id,omitempty"`
@@ -98,36 +75,22 @@ type PublicWinner struct {
 	Award              string `json:"award"`
 	Prize              string `json:"prize"`
 	DrawnAt            int64  `json:"drawnAt"`
-	Status             string `json:"status"`
 	Comment            string `json:"comment"`
 	CommentPublishedAt int64  `json:"commentPublishedAt"`
 }
+
+// Win is a winner record in the admin area, with the full YouTube name so the
+// organizer can recognise the winner when they get in touch.
 type Win struct {
 	PublicWinner
 	ID         string `json:"id"`
 	EventID    string `json:"eventId,omitempty"`
 	Slug       string `json:"slug"`
 	Event      string `json:"event"`
-	Kind       string `json:"kind"`
-	Image      string `json:"image"`
 	Zone       string `json:"zone"`
 	ClaimBy    int64  `json:"claimBy"`
-	ClaimedAt  int64  `json:"claimedAt"`
+	Status     string `json:"status"`
 	CommentURL string `json:"commentUrl,omitempty"`
-	NotifiedAt int64  `json:"notifiedAt,omitempty"`
-}
-type Content struct {
-	Kind         string `json:"kind"`
-	Value        string `json:"value,omitempty"`
-	Instructions string `json:"instructions"`
-	Expiry       int64  `json:"expiry"`
-}
-type InventoryItem struct {
-	ID          string `json:"id"`
-	PrizeID     string `json:"prizeId"`
-	Fingerprint string `json:"fingerprint"`
-	Expiry      int64  `json:"expiry"`
-	Status      string `json:"status"`
 }
 type Comment struct {
 	ID          string `json:"id"`

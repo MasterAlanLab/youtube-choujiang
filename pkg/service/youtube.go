@@ -83,19 +83,14 @@ type youtubePage[T any] struct {
 	Items []T    `json:"items"`
 }
 
-func (yt YouTube) get(ctx context.Context, endpoint string, params url.Values, bearer string, output any) error {
-	if bearer == "" {
-		if yt.Key == "" {
-			return model.Fail(503, "youtubeConfig")
-		}
-		params.Set("key", yt.Key)
+func (yt YouTube) get(ctx context.Context, endpoint string, params url.Values, output any) error {
+	if yt.Key == "" {
+		return model.Fail(503, "youtubeConfig")
 	}
+	params.Set("key", yt.Key)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, yt.Base+"/"+endpoint+"?"+params.Encode(), nil)
 	if err != nil {
 		return model.Fail(502, "youtubeUnavailable")
-	}
-	if bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
 	resp, err := yt.Client.Do(req)
 	if err != nil {
@@ -131,7 +126,7 @@ func (yt YouTube) Video(ctx context.Context, id string) (Video, error) {
 			Thumbnails map[string]struct{ URL string }
 		}
 	}]
-	err := yt.get(ctx, "videos", url.Values{"part": {"snippet"}, "id": {id}}, "", &result)
+	err := yt.get(ctx, "videos", url.Values{"part": {"snippet"}, "id": {id}}, &result)
 	if err != nil {
 		return Video{}, err
 	}
@@ -149,11 +144,11 @@ func (yt YouTube) Video(ctx context.Context, id string) (Video, error) {
 	return video, nil
 }
 
-func fetchPages[T any](ctx context.Context, yt YouTube, endpoint string, params url.Values, bearer string, consume func(T) (bool, error)) error {
+func fetchPages[T any](ctx context.Context, yt YouTube, endpoint string, params url.Values, consume func(T) (bool, error)) error {
 	seen := map[string]bool{}
 	for {
 		var page youtubePage[T]
-		if err := yt.get(ctx, endpoint, params, bearer, &page); err != nil {
+		if err := yt.get(ctx, endpoint, params, &page); err != nil {
 			return err
 		}
 		for _, item := range page.Items {
@@ -181,7 +176,7 @@ func (yt YouTube) Comments(ctx context.Context, id string, replies bool, since t
 		}
 	}
 	return fetchPages(ctx, yt, "commentThreads", url.Values{"part": {"snippet"}, "videoId": {id},
-		"maxResults": {"100"}, "order": {"time"}, "textFormat": {"plainText"}}, "", func(row thread) (bool, error) {
+		"maxResults": {"100"}, "order": {"time"}, "textFormat": {"plainText"}}, func(row thread) (bool, error) {
 		item := row.Snippet.Top.comment()
 		if !replies && !since.IsZero() && item.Published.Before(since) {
 			return false, nil
@@ -193,21 +188,9 @@ func (yt YouTube) Comments(ctx context.Context, id string, replies bool, since t
 			return true, nil
 		}
 		err := fetchPages(ctx, yt, "comments", url.Values{"part": {"snippet"}, "parentId": {item.ID},
-			"maxResults": {"100"}, "textFormat": {"plainText"}}, "", func(item youtubeComment) (bool, error) {
+			"maxResults": {"100"}, "textFormat": {"plainText"}}, func(item youtubeComment) (bool, error) {
 			return true, collect(item.comment())
 		})
 		return err == nil, err
 	})
-}
-
-func (yt YouTube) Channels(ctx context.Context, bearer string) ([]string, error) {
-	result := []string{}
-	err := fetchPages(ctx, yt, "channels", url.Values{"part": {"id"}, "mine": {"true"}, "maxResults": {"50"}}, bearer,
-		func(item struct{ ID string }) (bool, error) {
-			if channelID.MatchString(item.ID) {
-				result = append(result, item.ID)
-			}
-			return true, nil
-		})
-	return result, err
 }

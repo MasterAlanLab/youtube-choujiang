@@ -196,7 +196,7 @@ func TestCrawlerMetadata(t *testing.T) {
 	if !haveProfile || !haveEnglishProfile {
 		t.Error("sitemap is missing the creator profile in one or both languages")
 	}
-	for _, path := range []string{"/my/prizes", "/en/admin/login"} {
+	for _, path := range []string{"/admin", "/en/admin/login"} {
 		if response := request(http.MethodGet, path, http.StatusOK); response.Header().Get("X-Robots-Tag") != "noindex" || response.Body.String() != shell {
 			t.Errorf("%s received public-page metadata or lost noindex", path)
 		}

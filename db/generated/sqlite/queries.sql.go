@@ -35,15 +35,15 @@ func (q *Queries) AddAudit(ctx context.Context, arg AddAuditParams) error {
 }
 
 const addAward = `-- name: AddAward :exec
-INSERT INTO awards (id,giveaway_id,prize_id,name,quantity,position)
+INSERT INTO awards (id,giveaway_id,name,prize,quantity,position)
 VALUES (?1,?2,?3,?4,?5,?6)
 `
 
 type AddAwardParams struct {
 	ID         string
 	GiveawayID string
-	PrizeID    string
 	Name       string
+	Prize      string
 	Quantity   int64
 	Position   int64
 }
@@ -52,8 +52,8 @@ func (q *Queries) AddAward(ctx context.Context, arg AddAwardParams) error {
 	_, err := q.db.ExecContext(ctx, addAward,
 		arg.ID,
 		arg.GiveawayID,
-		arg.PrizeID,
 		arg.Name,
+		arg.Prize,
 		arg.Quantity,
 		arg.Position,
 	)
@@ -117,56 +117,19 @@ func (q *Queries) AddDraw(ctx context.Context, arg AddDrawParams) error {
 	return err
 }
 
-const addInventory = `-- name: AddInventory :execrows
-INSERT INTO inventory (id,prize_id,fingerprint,secret,expiry,created_at)
-VALUES (?1,?2,?3,?4,?5,?6)
-ON CONFLICT (prize_id,fingerprint) DO NOTHING
-`
-
-type AddInventoryParams struct {
-	ID          string
-	PrizeID     string
-	Fingerprint string
-	Secret      string
-	Expiry      int64
-	CreatedAt   int64
-}
-
-func (q *Queries) AddInventory(ctx context.Context, arg AddInventoryParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, addInventory,
-		arg.ID,
-		arg.PrizeID,
-		arg.Fingerprint,
-		arg.Secret,
-		arg.Expiry,
-		arg.CreatedAt,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const addWinner = `-- name: AddWinner :exec
-INSERT INTO winners (id,giveaway_id,award_id,prize_id,award_name,prize_name,prize_image,kind,instructions,prize_expiry,
-secret,channel_hash,author,masked_name,comment_id,comment_body,comment_published_at,position,drawn_at)
+INSERT INTO winners (id,giveaway_id,award_id,award_name,prize_name,channel_hash,author,masked_name,comment_id,
+comment_body,comment_published_at,position,drawn_at)
 VALUES (?1,?2,?3,?4,?5,?6,
-?7,?8,?9,?10,?11,?12,
-?13,?14,?15,?16,?17,?18,?19)
+?7,?8,?9,?10,?11,?12,?13)
 `
 
 type AddWinnerParams struct {
 	ID                 string
 	GiveawayID         string
 	AwardID            string
-	PrizeID            string
 	AwardName          string
 	PrizeName          string
-	PrizeImage         string
-	Kind               string
-	Instructions       string
-	PrizeExpiry        int64
-	Secret             string
 	ChannelHash        string
 	Author             string
 	MaskedName         string
@@ -182,14 +145,8 @@ func (q *Queries) AddWinner(ctx context.Context, arg AddWinnerParams) error {
 		arg.ID,
 		arg.GiveawayID,
 		arg.AwardID,
-		arg.PrizeID,
 		arg.AwardName,
 		arg.PrizeName,
-		arg.PrizeImage,
-		arg.Kind,
-		arg.Instructions,
-		arg.PrizeExpiry,
-		arg.Secret,
 		arg.ChannelHash,
 		arg.Author,
 		arg.MaskedName,
@@ -203,7 +160,7 @@ func (q *Queries) AddWinner(ctx context.Context, arg AddWinnerParams) error {
 }
 
 const allWinners = `-- name: AllWinners :many
-SELECT id, giveaway_id, award_id, prize_id, award_name, prize_name, prize_image, kind, instructions, prize_expiry, secret, channel_hash, author, masked_name, comment_id, position, drawn_at, claimed_at, fulfilled_at, notified_at, contact, deleted_at, comment_body, comment_published_at FROM winners WHERE deleted_at IS NULL ORDER BY drawn_at DESC,position
+SELECT id, giveaway_id, award_id, award_name, prize_name, channel_hash, author, masked_name, comment_id, position, drawn_at, deleted_at, comment_body, comment_published_at FROM winners WHERE deleted_at IS NULL ORDER BY drawn_at DESC,position
 `
 
 func (q *Queries) AllWinners(ctx context.Context) ([]Winner, error) {
@@ -219,24 +176,14 @@ func (q *Queries) AllWinners(ctx context.Context) ([]Winner, error) {
 			&i.ID,
 			&i.GiveawayID,
 			&i.AwardID,
-			&i.PrizeID,
 			&i.AwardName,
 			&i.PrizeName,
-			&i.PrizeImage,
-			&i.Kind,
-			&i.Instructions,
-			&i.PrizeExpiry,
-			&i.Secret,
 			&i.ChannelHash,
 			&i.Author,
 			&i.MaskedName,
 			&i.CommentID,
 			&i.Position,
 			&i.DrawnAt,
-			&i.ClaimedAt,
-			&i.FulfilledAt,
-			&i.NotifiedAt,
-			&i.Contact,
 			&i.DeletedAt,
 			&i.CommentBody,
 			&i.CommentPublishedAt,
@@ -288,65 +235,18 @@ func (q *Queries) Audit(ctx context.Context) ([]AuditLog, error) {
 	return items, nil
 }
 
-const availableInventory = `-- name: AvailableInventory :many
-SELECT id FROM inventory WHERE prize_id=?1 AND enabled=TRUE AND winner_id IS NULL
-AND (expiry=0 OR expiry>?2) AND deleted_at IS NULL ORDER BY created_at,id
-LIMIT ?3
-`
-
-type AvailableInventoryParams struct {
-	PrizeID  string
-	NowAt    int64
-	MaxItems int64
-}
-
-func (q *Queries) AvailableInventory(ctx context.Context, arg AvailableInventoryParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, availableInventory, arg.PrizeID, arg.NowAt, arg.MaxItems)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const awards = `-- name: Awards :many
-SELECT a.id,a.giveaway_id,a.prize_id,a.name,a.quantity,a.position,p.name AS prize_name,p.image AS prize_image,
-p.kind,p.summary,p.description,p.instructions,p.value_label,p.expiry,p.enabled,p.secret
-FROM awards a JOIN prizes p ON p.id=a.prize_id AND p.deleted_at IS NULL
-WHERE a.deleted_at IS NULL ORDER BY a.giveaway_id,a.position
+SELECT id,giveaway_id,name,prize,quantity,position FROM awards
+WHERE deleted_at IS NULL ORDER BY giveaway_id,position
 `
 
 type AwardsRow struct {
-	ID           string
-	GiveawayID   string
-	PrizeID      string
-	Name         string
-	Quantity     int64
-	Position     int64
-	PrizeName    string
-	PrizeImage   string
-	Kind         string
-	Summary      string
-	Description  string
-	Instructions string
-	ValueLabel   string
-	Expiry       int64
-	Enabled      bool
-	Secret       string
+	ID         string
+	GiveawayID string
+	Name       string
+	Prize      string
+	Quantity   int64
+	Position   int64
 }
 
 func (q *Queries) Awards(ctx context.Context) ([]AwardsRow, error) {
@@ -361,20 +261,10 @@ func (q *Queries) Awards(ctx context.Context) ([]AwardsRow, error) {
 		if err := rows.Scan(
 			&i.ID,
 			&i.GiveawayID,
-			&i.PrizeID,
 			&i.Name,
+			&i.Prize,
 			&i.Quantity,
 			&i.Position,
-			&i.PrizeName,
-			&i.PrizeImage,
-			&i.Kind,
-			&i.Summary,
-			&i.Description,
-			&i.Instructions,
-			&i.ValueLabel,
-			&i.Expiry,
-			&i.Enabled,
-			&i.Secret,
 		); err != nil {
 			return nil, err
 		}
@@ -427,39 +317,6 @@ func (q *Queries) Candidates(ctx context.Context, giveawayID string) ([]Comment,
 	return items, nil
 }
 
-const claimIdentity = `-- name: ClaimIdentity :one
-SELECT identity FROM claim_sessions WHERE token = ?1 AND expires_at > ?2 AND deleted_at IS NULL
-`
-
-type ClaimIdentityParams struct {
-	Token string
-	NowAt int64
-}
-
-func (q *Queries) ClaimIdentity(ctx context.Context, arg ClaimIdentityParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, claimIdentity, arg.Token, arg.NowAt)
-	var identity string
-	err := row.Scan(&identity)
-	return identity, err
-}
-
-const claimInventory = `-- name: ClaimInventory :execrows
-UPDATE inventory SET claimed_at=?1 WHERE winner_id=?2 AND claimed_at=0 AND deleted_at IS NULL
-`
-
-type ClaimInventoryParams struct {
-	ClaimedAt int64
-	WinnerID  sql.NullString
-}
-
-func (q *Queries) ClaimInventory(ctx context.Context, arg ClaimInventoryParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimInventory, arg.ClaimedAt, arg.WinnerID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const consumeFlow = `-- name: ConsumeFlow :one
 DELETE FROM oauth_flows WHERE state_hash = ?1 AND expires_at > ?2 AND deleted_at IS NULL
 RETURNING verifier,return_path,purpose,nonce
@@ -487,21 +344,6 @@ func (q *Queries) ConsumeFlow(ctx context.Context, arg ConsumeFlowParams) (Consu
 		&i.Nonce,
 	)
 	return i, err
-}
-
-const createClaimSession = `-- name: CreateClaimSession :exec
-INSERT INTO claim_sessions (token,identity,expires_at) VALUES (?1,?2,?3)
-`
-
-type CreateClaimSessionParams struct {
-	Token     string
-	Identity  string
-	ExpiresAt int64
-}
-
-func (q *Queries) CreateClaimSession(ctx context.Context, arg CreateClaimSessionParams) error {
-	_, err := q.db.ExecContext(ctx, createClaimSession, arg.Token, arg.Identity, arg.ExpiresAt)
-	return err
 }
 
 const createFlow = `-- name: CreateFlow :exec
@@ -583,47 +425,6 @@ func (q *Queries) CreateGiveaway(ctx context.Context, arg CreateGiveawayParams) 
 	return err
 }
 
-const createPrize = `-- name: CreatePrize :exec
-INSERT INTO prizes (id,name,image,summary,description,value_label,kind,instructions,expiry,secret,enabled,created_at,updated_at)
-VALUES (?1,?2,?3,?4,?5,?6,
-?7,?8,?9,?10,?11,?12,?13)
-`
-
-type CreatePrizeParams struct {
-	ID           string
-	Name         string
-	Image        string
-	Summary      string
-	Description  string
-	ValueLabel   string
-	Kind         string
-	Instructions string
-	Expiry       int64
-	Secret       string
-	Enabled      bool
-	CreatedAt    int64
-	UpdatedAt    int64
-}
-
-func (q *Queries) CreatePrize(ctx context.Context, arg CreatePrizeParams) error {
-	_, err := q.db.ExecContext(ctx, createPrize,
-		arg.ID,
-		arg.Name,
-		arg.Image,
-		arg.Summary,
-		arg.Description,
-		arg.ValueLabel,
-		arg.Kind,
-		arg.Instructions,
-		arg.Expiry,
-		arg.Secret,
-		arg.Enabled,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-	)
-	return err
-}
-
 const createSession = `-- name: CreateSession :exec
 INSERT INTO sessions (token,user_id,expires_at) VALUES (?1,?2,?3)
 `
@@ -636,15 +437,6 @@ type CreateSessionParams struct {
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
 	_, err := q.db.ExecContext(ctx, createSession, arg.Token, arg.UserID, arg.ExpiresAt)
-	return err
-}
-
-const deleteClaimSession = `-- name: DeleteClaimSession :exec
-DELETE FROM claim_sessions WHERE token = ?1 AND deleted_at IS NULL
-`
-
-func (q *Queries) DeleteClaimSession(ctx context.Context, token string) error {
-	_, err := q.db.ExecContext(ctx, deleteClaimSession, token)
 	return err
 }
 
@@ -724,7 +516,7 @@ func (q *Queries) Giveaway(ctx context.Context, id string) (Giveaway, error) {
 }
 
 const giveawayWinners = `-- name: GiveawayWinners :many
-SELECT id, giveaway_id, award_id, prize_id, award_name, prize_name, prize_image, kind, instructions, prize_expiry, secret, channel_hash, author, masked_name, comment_id, position, drawn_at, claimed_at, fulfilled_at, notified_at, contact, deleted_at, comment_body, comment_published_at FROM winners WHERE giveaway_id=?1 AND deleted_at IS NULL ORDER BY position
+SELECT id, giveaway_id, award_id, award_name, prize_name, channel_hash, author, masked_name, comment_id, position, drawn_at, deleted_at, comment_body, comment_published_at FROM winners WHERE giveaway_id=?1 AND deleted_at IS NULL ORDER BY position
 `
 
 func (q *Queries) GiveawayWinners(ctx context.Context, giveawayID string) ([]Winner, error) {
@@ -740,24 +532,14 @@ func (q *Queries) GiveawayWinners(ctx context.Context, giveawayID string) ([]Win
 			&i.ID,
 			&i.GiveawayID,
 			&i.AwardID,
-			&i.PrizeID,
 			&i.AwardName,
 			&i.PrizeName,
-			&i.PrizeImage,
-			&i.Kind,
-			&i.Instructions,
-			&i.PrizeExpiry,
-			&i.Secret,
 			&i.ChannelHash,
 			&i.Author,
 			&i.MaskedName,
 			&i.CommentID,
 			&i.Position,
 			&i.DrawnAt,
-			&i.ClaimedAt,
-			&i.FulfilledAt,
-			&i.NotifiedAt,
-			&i.Contact,
 			&i.DeletedAt,
 			&i.CommentBody,
 			&i.CommentPublishedAt,
@@ -830,54 +612,6 @@ func (q *Queries) Giveaways(ctx context.Context) ([]Giveaway, error) {
 	return items, nil
 }
 
-const inventory = `-- name: Inventory :many
-SELECT id,prize_id,fingerprint,expiry,winner_id,claimed_at,enabled,created_at FROM inventory
-WHERE deleted_at IS NULL ORDER BY created_at DESC,id
-`
-
-type InventoryRow struct {
-	ID          string
-	PrizeID     string
-	Fingerprint string
-	Expiry      int64
-	WinnerID    sql.NullString
-	ClaimedAt   int64
-	Enabled     bool
-	CreatedAt   int64
-}
-
-func (q *Queries) Inventory(ctx context.Context) ([]InventoryRow, error) {
-	rows, err := q.db.QueryContext(ctx, inventory)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []InventoryRow{}
-	for rows.Next() {
-		var i InventoryRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.PrizeID,
-			&i.Fingerprint,
-			&i.Expiry,
-			&i.WinnerID,
-			&i.ClaimedAt,
-			&i.Enabled,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const linkGoogleSubject = `-- name: LinkGoogleSubject :execrows
 UPDATE users SET google_subject=?1
 WHERE id=?2 AND google_subject IS NULL AND active=TRUE AND deleted_at IS NULL
@@ -933,74 +667,6 @@ func (q *Queries) PreviewComments(ctx context.Context, arg PreviewCommentsParams
 			&i.UpdatedAt,
 			&i.RecordedAt,
 			&i.Exclusion,
-			&i.DeletedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const prize = `-- name: Prize :one
-SELECT id, name, image, summary, description, value_label, kind, instructions, expiry, secret, enabled, created_at, updated_at, deleted_at FROM prizes WHERE id=?1 AND deleted_at IS NULL
-`
-
-func (q *Queries) Prize(ctx context.Context, id string) (Prize, error) {
-	row := q.db.QueryRowContext(ctx, prize, id)
-	var i Prize
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Image,
-		&i.Summary,
-		&i.Description,
-		&i.ValueLabel,
-		&i.Kind,
-		&i.Instructions,
-		&i.Expiry,
-		&i.Secret,
-		&i.Enabled,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.DeletedAt,
-	)
-	return i, err
-}
-
-const prizes = `-- name: Prizes :many
-SELECT id, name, image, summary, description, value_label, kind, instructions, expiry, secret, enabled, created_at, updated_at, deleted_at FROM prizes WHERE deleted_at IS NULL ORDER BY created_at DESC,id
-`
-
-func (q *Queries) Prizes(ctx context.Context) ([]Prize, error) {
-	rows, err := q.db.QueryContext(ctx, prizes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Prize{}
-	for rows.Next() {
-		var i Prize
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Image,
-			&i.Summary,
-			&i.Description,
-			&i.ValueLabel,
-			&i.Kind,
-			&i.Instructions,
-			&i.Expiry,
-			&i.Secret,
-			&i.Enabled,
-			&i.CreatedAt,
-			&i.UpdatedAt,
 			&i.DeletedAt,
 		); err != nil {
 			return nil, err
@@ -1110,30 +776,12 @@ func (q *Queries) PublicGiveaways(ctx context.Context) ([]Giveaway, error) {
 	return items, nil
 }
 
-const purgeClaimsSessions = `-- name: PurgeClaimsSessions :exec
-DELETE FROM claim_sessions WHERE expires_at <= ?1 AND deleted_at IS NULL
-`
-
-func (q *Queries) PurgeClaimsSessions(ctx context.Context, nowAt int64) error {
-	_, err := q.db.ExecContext(ctx, purgeClaimsSessions, nowAt)
-	return err
-}
-
 const purgeFlows = `-- name: PurgeFlows :exec
 DELETE FROM oauth_flows WHERE expires_at <= ?1 AND deleted_at IS NULL
 `
 
 func (q *Queries) PurgeFlows(ctx context.Context, nowAt int64) error {
 	_, err := q.db.ExecContext(ctx, purgeFlows, nowAt)
-	return err
-}
-
-const purgeInventorySecrets = `-- name: PurgeInventorySecrets :exec
-UPDATE inventory SET secret='' WHERE claimed_at>0 AND claimed_at<=?1 AND secret<>'' AND deleted_at IS NULL
-`
-
-func (q *Queries) PurgeInventorySecrets(ctx context.Context, cutoff int64) error {
-	_, err := q.db.ExecContext(ctx, purgeInventorySecrets, cutoff)
 	return err
 }
 
@@ -1146,43 +794,12 @@ func (q *Queries) PurgeSessions(ctx context.Context, nowAt int64) error {
 	return err
 }
 
-const purgeWinnerSecrets = `-- name: PurgeWinnerSecrets :exec
-UPDATE winners SET secret='',contact='' WHERE deleted_at IS NULL AND (secret<>'' OR contact<>'')
-AND ((claimed_at>0 AND claimed_at<=?1) OR
-(claimed_at=0 AND giveaway_id IN (
-  SELECT g.id FROM giveaways g WHERE g.claim_by>0 AND g.claim_by<=?2 AND g.deleted_at IS NULL
-)))
-`
-
-type PurgeWinnerSecretsParams struct {
-	Cutoff int64
-	NowAt  int64
-}
-
-func (q *Queries) PurgeWinnerSecrets(ctx context.Context, arg PurgeWinnerSecretsParams) error {
-	_, err := q.db.ExecContext(ctx, purgeWinnerSecrets, arg.Cutoff, arg.NowAt)
-	return err
-}
-
 const recoverSync = `-- name: RecoverSync :exec
 UPDATE giveaways SET sync_state='failed',sync_error='syncInterrupted' WHERE sync_state='running' AND sync_at<?1 AND deleted_at IS NULL
 `
 
 func (q *Queries) RecoverSync(ctx context.Context, cutoff int64) error {
 	_, err := q.db.ExecContext(ctx, recoverSync, cutoff)
-	return err
-}
-
-const releaseInventory = `-- name: ReleaseInventory :exec
-UPDATE inventory SET winner_id=NULL
-WHERE claimed_at=0 AND deleted_at IS NULL AND winner_id IN (
-  SELECT w.id FROM winners w JOIN giveaways g ON g.id=w.giveaway_id AND g.deleted_at IS NULL
-  WHERE w.claimed_at=0 AND w.deleted_at IS NULL AND g.stage='published' AND g.claim_by>0 AND g.claim_by<=?1
-)
-`
-
-func (q *Queries) ReleaseInventory(ctx context.Context, nowAt int64) error {
-	_, err := q.db.ExecContext(ctx, releaseInventory, nowAt)
 	return err
 }
 
@@ -1193,35 +810,6 @@ DELETE FROM awards WHERE giveaway_id=?1 AND deleted_at IS NULL
 func (q *Queries) RemoveAwards(ctx context.Context, giveawayID string) error {
 	_, err := q.db.ExecContext(ctx, removeAwards, giveawayID)
 	return err
-}
-
-const removeInventory = `-- name: RemoveInventory :execrows
-UPDATE inventory SET enabled=FALSE WHERE id=?1 AND winner_id IS NULL AND deleted_at IS NULL
-`
-
-func (q *Queries) RemoveInventory(ctx context.Context, id string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, removeInventory, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const reserveInventory = `-- name: ReserveInventory :execrows
-UPDATE inventory SET winner_id=?1 WHERE id=?2 AND enabled=TRUE AND winner_id IS NULL AND deleted_at IS NULL
-`
-
-type ReserveInventoryParams struct {
-	WinnerID sql.NullString
-	ID       string
-}
-
-func (q *Queries) ReserveInventory(ctx context.Context, arg ReserveInventoryParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, reserveInventory, arg.WinnerID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const sessionUser = `-- name: SessionUser :one
@@ -1248,59 +836,6 @@ func (q *Queries) SessionUser(ctx context.Context, arg SessionUserParams) (User,
 		&i.AvatarUrl,
 	)
 	return i, err
-}
-
-const setClaimed = `-- name: SetClaimed :execrows
-UPDATE winners SET claimed_at=?1,contact=?2 WHERE id=?3 AND claimed_at=0 AND deleted_at IS NULL
-`
-
-type SetClaimedParams struct {
-	ClaimedAt int64
-	Contact   string
-	ID        string
-}
-
-func (q *Queries) SetClaimed(ctx context.Context, arg SetClaimedParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setClaimed, arg.ClaimedAt, arg.Contact, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const setFulfilled = `-- name: SetFulfilled :execrows
-UPDATE winners SET fulfilled_at=?1
-WHERE id=?2 AND kind='manual' AND claimed_at>0 AND fulfilled_at=0 AND deleted_at IS NULL
-`
-
-type SetFulfilledParams struct {
-	FulfilledAt int64
-	ID          string
-}
-
-func (q *Queries) SetFulfilled(ctx context.Context, arg SetFulfilledParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setFulfilled, arg.FulfilledAt, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const setNotified = `-- name: SetNotified :execrows
-UPDATE winners SET notified_at=?1 WHERE id=?2 AND notified_at=0 AND deleted_at IS NULL
-`
-
-type SetNotifiedParams struct {
-	NotifiedAt int64
-	ID         string
-}
-
-func (q *Queries) SetNotified(ctx context.Context, arg SetNotifiedParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setNotified, arg.NotifiedAt, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const setStage = `-- name: SetStage :execrows
@@ -1416,46 +951,6 @@ func (q *Queries) UpdateGiveaway(ctx context.Context, arg UpdateGiveawayParams) 
 	return result.RowsAffected()
 }
 
-const updatePrize = `-- name: UpdatePrize :execrows
-UPDATE prizes SET name=?1,image=?2,summary=?3,description=?4,
-value_label=?5,instructions=?6,expiry=?7,secret=?8,
-enabled=?9,updated_at=?10 WHERE id=?11 AND deleted_at IS NULL
-`
-
-type UpdatePrizeParams struct {
-	Name         string
-	Image        string
-	Summary      string
-	Description  string
-	ValueLabel   string
-	Instructions string
-	Expiry       int64
-	Secret       string
-	Enabled      bool
-	UpdatedAt    int64
-	ID           string
-}
-
-func (q *Queries) UpdatePrize(ctx context.Context, arg UpdatePrizeParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updatePrize,
-		arg.Name,
-		arg.Image,
-		arg.Summary,
-		arg.Description,
-		arg.ValueLabel,
-		arg.Instructions,
-		arg.Expiry,
-		arg.Secret,
-		arg.Enabled,
-		arg.UpdatedAt,
-		arg.ID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const updateSyncCount = `-- name: UpdateSyncCount :exec
 UPDATE giveaways SET sync_count=?1 WHERE id=?2 AND stage='open' AND sync_state='running' AND deleted_at IS NULL
 `
@@ -1537,64 +1032,6 @@ func (q *Queries) UserByGoogleSubject(ctx context.Context, googleSubject sql.Nul
 		&i.GoogleSubject,
 		&i.DisplayName,
 		&i.AvatarUrl,
-	)
-	return i, err
-}
-
-const winner = `-- name: Winner :one
-SELECT id, giveaway_id, award_id, prize_id, award_name, prize_name, prize_image, kind, instructions, prize_expiry, secret, channel_hash, author, masked_name, comment_id, position, drawn_at, claimed_at, fulfilled_at, notified_at, contact, deleted_at, comment_body, comment_published_at FROM winners WHERE id=?1 AND deleted_at IS NULL
-`
-
-func (q *Queries) Winner(ctx context.Context, id string) (Winner, error) {
-	row := q.db.QueryRowContext(ctx, winner, id)
-	var i Winner
-	err := row.Scan(
-		&i.ID,
-		&i.GiveawayID,
-		&i.AwardID,
-		&i.PrizeID,
-		&i.AwardName,
-		&i.PrizeName,
-		&i.PrizeImage,
-		&i.Kind,
-		&i.Instructions,
-		&i.PrizeExpiry,
-		&i.Secret,
-		&i.ChannelHash,
-		&i.Author,
-		&i.MaskedName,
-		&i.CommentID,
-		&i.Position,
-		&i.DrawnAt,
-		&i.ClaimedAt,
-		&i.FulfilledAt,
-		&i.NotifiedAt,
-		&i.Contact,
-		&i.DeletedAt,
-		&i.CommentBody,
-		&i.CommentPublishedAt,
-	)
-	return i, err
-}
-
-const winnerInventory = `-- name: WinnerInventory :one
-SELECT id, prize_id, fingerprint, secret, expiry, winner_id, claimed_at, enabled, created_at, deleted_at FROM inventory WHERE winner_id=?1 AND deleted_at IS NULL
-`
-
-func (q *Queries) WinnerInventory(ctx context.Context, winnerID sql.NullString) (Inventory, error) {
-	row := q.db.QueryRowContext(ctx, winnerInventory, winnerID)
-	var i Inventory
-	err := row.Scan(
-		&i.ID,
-		&i.PrizeID,
-		&i.Fingerprint,
-		&i.Secret,
-		&i.Expiry,
-		&i.WinnerID,
-		&i.ClaimedAt,
-		&i.Enabled,
-		&i.CreatedAt,
-		&i.DeletedAt,
 	)
 	return i, err
 }

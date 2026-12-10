@@ -138,7 +138,7 @@ export function Header(props: { brand?: string }) {
         <SiteBrand name={props.brand} />
         <nav aria-label={t("all")}>
           <a href={path("/giveaways")}>{t("all")}</a>
-          <a href={path("/my/prizes")}>{t("my")}</a>
+          <a href={path("/winners")}>{t("claimNav")}</a>
           <LanguageMenu />
           <ThemeToggle />
         </nav>

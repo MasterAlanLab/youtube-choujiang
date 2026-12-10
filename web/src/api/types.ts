@@ -1,14 +1,7 @@
-export interface AwardInput {
-  prizeId: string;
+export interface Award {
   name: string;
+  prize: string;
   quantity: number;
-}
-export interface Award extends AwardInput {
-  prizeName: string;
-  image: string;
-  summary: string;
-  description: string;
-  valueLabel: string;
 }
 export interface Rules {
   replies: boolean;
@@ -37,7 +30,7 @@ export interface EventInput {
   claimBy: number;
   visible: boolean;
   config: Rules;
-  awards: AwardInput[];
+  awards: Award[];
 }
 export type Event = Omit<EventInput, "visible" | "config" | "awards"> & {
   id?: string;
@@ -65,7 +58,6 @@ export interface PublicWinner {
   award: string;
   prize: string;
   drawnAt: number;
-  status: string;
   comment: string;
   commentPublishedAt: number;
 }
@@ -74,39 +66,10 @@ export interface Win extends PublicWinner {
   eventId?: string;
   slug: string;
   event: string;
-  kind: string;
-  image: string;
   zone: string;
   claimBy: number;
-  claimedAt: number;
+  status: "published" | "unpublished";
   commentUrl?: string;
-  notifiedAt?: number;
-}
-export interface Content {
-  kind: string;
-  value?: string;
-  instructions: string;
-  expiry: number;
-}
-export interface Prize {
-  id: string;
-  name: string;
-  image: string;
-  summary: string;
-  description: string;
-  valueLabel: string;
-  kind: string;
-  instructions: string;
-  expiry: number;
-  hasContent: boolean;
-  enabled: boolean;
-}
-export interface Stock {
-  id: string;
-  prizeId: string;
-  fingerprint: string;
-  expiry: number;
-  status: string;
 }
 export interface Comment {
   id: string;
@@ -129,6 +92,8 @@ export interface Settings {
   privacy: string;
   youtube: boolean;
   oauth: boolean;
+  prizeEmail: string;
+  prizeTelegram: string;
 }
 export interface Session {
   id: string;

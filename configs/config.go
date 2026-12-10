@@ -19,11 +19,11 @@ import (
 type Config struct {
 	Address, Driver, DSN, AppURL, SiteName, Operator, Contact, PrivacyURL string
 	YouTubeKey, ClientID, ClientSecret, RedirectURI                       string
-	AdminEmail                                                            string
+	AdminEmail, PrizeEmail, PrizeTelegram                                 string
 	Origins                                                               []string
 	Key                                                                   []byte
 	SessionTTL                                                            time.Duration
-	MemoryKey, Secure, TrustProxy                                         bool
+	Secure, TrustProxy                                                    bool
 }
 
 func value(key, fallback string) string {
@@ -43,14 +43,28 @@ func Load() (Config, error) {
 		AppURL:   strings.TrimRight(value("APP_URL", "http://localhost:5173"), "/"),
 		SiteName: value("SITE_NAME", "YouTube抽奖助手"),
 		Operator: os.Getenv("OPERATOR_NAME"), Contact: os.Getenv("OPERATOR_CONTACT"),
-		YouTubeKey:   strings.TrimSpace(os.Getenv("YOUTUBE_API_KEY")),
-		ClientID:     strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
-		ClientSecret: strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")),
-		AdminEmail:   strings.ToLower(strings.TrimSpace(value("ADMIN_EMAIL", "admin@example.com"))),
+		YouTubeKey:    strings.TrimSpace(os.Getenv("YOUTUBE_API_KEY")),
+		ClientID:      strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
+		ClientSecret:  strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")),
+		AdminEmail:    strings.ToLower(strings.TrimSpace(value("ADMIN_EMAIL", "admin@example.com"))),
+		PrizeEmail:    strings.TrimSpace(os.Getenv("PRIZE_CONTACT_EMAIL")),
+		PrizeTelegram: strings.TrimSpace(os.Getenv("PRIZE_CONTACT_TELEGRAM")),
 	}
 	admin, err := mail.ParseAddress(c.AdminEmail)
 	if err != nil || admin.Address != c.AdminEmail {
 		return c, errors.New("ADMIN_EMAIL must be a single valid email address")
+	}
+	if c.PrizeEmail != "" {
+		prize, err := mail.ParseAddress(c.PrizeEmail)
+		if err != nil || prize.Address != c.PrizeEmail {
+			return c, errors.New("PRIZE_CONTACT_EMAIL must be a single valid email address")
+		}
+	}
+	if c.PrizeTelegram != "" {
+		telegram, err := url.Parse(c.PrizeTelegram)
+		if err != nil || telegram.Scheme != "https" || telegram.Hostname() == "" || telegram.User != nil {
+			return c, errors.New("PRIZE_CONTACT_TELEGRAM must be an HTTPS URL, for example https://t.me/username")
+		}
 	}
 	c.PrivacyURL = os.Getenv("PRIVACY_POLICY_URL")
 	if c.PrivacyURL != "" {
@@ -131,7 +145,6 @@ func Load() (Config, error) {
 	} else if c.Secure || c.YouTubeKey != "" || c.ClientID != "" || c.ClientSecret != "" {
 		return c, errors.New("DATA_ENCRYPTION_KEY is required with HTTPS or Google credentials")
 	} else {
-		c.MemoryKey = true
 		c.Key = make([]byte, 32)
 		_, err = rand.Read(c.Key)
 	}

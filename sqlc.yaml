@@ -7,6 +7,8 @@ sql:
       - "db/migrations/sqlite/000003_winner_comments.up.sql"
       - "db/migrations/sqlite/000004_google_admin_auth.up.sql"
       - "db/migrations/sqlite/000005_remove_participation_erasure.up.sql"
+      - "db/migrations/sqlite/000006_remove_claim_oauth.up.sql"
+      - "db/migrations/sqlite/000007_remove_prize_delivery.up.sql"
     queries: "db/query/sqlite"
     gen:
       go:
@@ -22,6 +24,8 @@ sql:
       - "db/migrations/postgres/000003_winner_comments.up.sql"
       - "db/migrations/postgres/000004_google_admin_auth.up.sql"
       - "db/migrations/postgres/000005_remove_participation_erasure.up.sql"
+      - "db/migrations/postgres/000006_remove_claim_oauth.up.sql"
+      - "db/migrations/postgres/000007_remove_prize_delivery.up.sql"
     queries: "db/query/postgres"
     gen:
       go:

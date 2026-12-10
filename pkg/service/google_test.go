@@ -132,7 +132,7 @@ func TestGoogleAdministratorSignIn(t *testing.T) {
 				return
 			}
 			check(t, err)
-			if completed.Purpose != AdminOAuth || completed.ReturnPath != "/en/admin" || completed.Token == "" || exchanges != 1 {
+			if completed.ReturnPath != "/en/admin" || completed.Token == "" || exchanges != 1 {
 				t.Fatalf("unexpected Google callback result: %+v, exchanges=%d", completed, exchanges)
 			}
 			user, err := s.User(ctx, completed.Token)
@@ -140,8 +140,6 @@ func TestGoogleAdministratorSignIn(t *testing.T) {
 			if user.ID != admin || user.Email != s.Config.AdminEmail || !user.IsAdmin || user.DisplayName != "Google Administrator" || user.AvatarUrl != "https://lh3.googleusercontent.com/test-avatar" {
 				t.Fatalf("Google account profile was not persisted: %+v", user)
 			}
-			_, err = s.ClaimIdentity(ctx, completed.Token)
-			requireKey(t, err, "unauthenticated")
 			_, err = s.OAuthCallback(ctx, state, state, "code")
 			requireKey(t, err, "oauthState")
 			if exchanges != 1 {

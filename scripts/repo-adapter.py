@@ -30,9 +30,7 @@ for name, arg, result in re.findall(r"\t(\w+)\(ctx context.Context(?:, \w+ ([\w.
     elif arg:
         aliases.add(arg)
         declaration = f", arg s.{arg}"
-        if arg == "AvailableInventoryParams":
-            invocation = ", p.AvailableInventoryParams{PrizeID:arg.PrizeID, NowAt:arg.NowAt, MaxItems:int32(arg.MaxItems)}"
-        elif arg == "PreviewCommentsParams":
+        if arg == "PreviewCommentsParams":
             invocation = ", p.PreviewCommentsParams{GiveawayID:arg.GiveawayID, Pattern:arg.Pattern, MaxItems:int32(arg.MaxItems), SkipItems:int32(arg.SkipItems)}"
         else:
             invocation = f", p.{arg}(arg)"

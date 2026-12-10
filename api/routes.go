@@ -19,7 +19,7 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 )
 
-var adminPage = regexp.MustCompile(`^/admin(?:/(?:events(?:/(?:new|[a-f0-9-]+))?|prizes|inventory|winners|claims|notifications|audit|settings|login))?/?$`)
+var adminPage = regexp.MustCompile(`^/admin(?:/(?:events(?:/(?:new|[a-f0-9-]+))?|winners|audit|settings|login))?/?$`)
 
 func Routes(e *echo.Echo, s *service.Service, static string) {
 	h := handler.Handler{S: s}
@@ -74,16 +74,12 @@ func Routes(e *echo.Echo, s *service.Service, static string) {
 	v1.GET("/settings", h.Settings)
 	v1.GET("/giveaways", h.Events)
 	v1.GET("/giveaways/:slug", h.Event)
+	v1.GET("/winners", h.Results)
 	v1.GET("/auth/google", h.GoogleOAuth, limit)
 	v1.POST("/auth/logout", h.Logout)
 	v1.GET("/auth/session", h.Session, h.Require)
-	v1.GET("/auth/youtube", h.OAuth, limit)
+	// The admin Google sign-in keeps the callback path already registered in Google Cloud.
 	v1.GET("/auth/youtube/callback", h.OAuthCallback)
-	v1.POST("/auth/youtube/logout", h.ClaimLogout)
-	me := v1.Group("/me", h.RequireClaim)
-	me.GET("/prizes", h.MyPrizes)
-	me.POST("/prizes/:id/claim", h.Claim)
-	me.GET("/prizes/:id/content", h.Content)
 	admin := v1.Group("/admin", h.Require, handler.RequireAdmin)
 	admin.GET("/giveaways", h.AdminEvents)
 	admin.GET("/giveaways/:id", h.AdminEvent)
@@ -91,15 +87,7 @@ func Routes(e *echo.Echo, s *service.Service, static string) {
 	admin.PATCH("/giveaways/:id", h.SaveEvent)
 	admin.POST("/giveaways/:id/:action", h.EventAction)
 	admin.GET("/giveaways/:id/comments", h.Comments)
-	admin.GET("/prizes", h.Prizes)
-	admin.POST("/prizes", h.SavePrize)
-	admin.PATCH("/prizes/:id", h.SavePrize)
-	admin.GET("/inventory", h.Stock)
-	admin.POST("/prizes/:id/inventory", h.ImportStock)
-	admin.POST("/inventory/:id/disable", h.DisableStock)
 	admin.GET("/winners", h.Winners)
-	admin.GET("/winners/:id/contact", h.Contact)
-	admin.POST("/winners/:id/:action", h.WinnerAction)
 	admin.GET("/audit", h.Audit)
 
 	e.Static("/assets", static+"/assets")
@@ -112,12 +100,16 @@ func Routes(e *echo.Echo, s *service.Service, static string) {
 			canonical := &url.URL{Path: "/" + strings.TrimLeft(strings.TrimPrefix(path, "/zh-cn"), "/"), RawQuery: c.Request().URL.RawQuery}
 			return c.Redirect(http.StatusPermanentRedirect, canonical.String())
 		}
-		lang := "zh-CN"
+		lang, prefix := "zh-CN", ""
 		if path == "/en" || strings.HasPrefix(path, "/en/") {
 			path = strings.TrimPrefix(path, "/en")
-			lang = "en"
+			lang, prefix = "en", "/en"
 		}
-		valid := slices.Contains([]string{"", "/giveaways", "/my/prizes", "/legal/privacy-policy", "/legal/terms", "/legal/cookies"}, path) || adminPage.MatchString(path)
+		if path == "/my/prizes" {
+			// The former self-service claim page is now the public winners page.
+			return c.Redirect(http.StatusPermanentRedirect, prefix+"/winners")
+		}
+		valid := slices.Contains([]string{"", "/giveaways", "/winners", "/legal/privacy-policy", "/legal/terms", "/legal/cookies"}, path) || adminPage.MatchString(path)
 		var event *model.Event
 		if !valid && strings.HasPrefix(path, "/giveaways/") {
 			public, err := s.PublicEvent(c.Request().Context(), strings.TrimPrefix(path, "/giveaways/"))
@@ -140,7 +132,7 @@ func Routes(e *echo.Echo, s *service.Service, static string) {
 			}
 			return c.HTMLBlob(http.StatusNotFound, document)
 		}
-		if strings.HasPrefix(path, "/admin") || path == "/my/prizes" {
+		if strings.HasPrefix(path, "/admin") {
 			c.Response().Header().Set("X-Robots-Tag", "noindex")
 		}
 		c.Response().Header().Set("Cache-Control", "no-cache")

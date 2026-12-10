@@ -4,7 +4,7 @@ import locales from "./i18n/locales";
 
 const Home = lazy(() => import("./pages/public"), { export: "Home" });
 const Detail = lazy(() => import("./pages/public"), { export: "Detail" });
-const MyPrizes = lazy(() => import("./pages/public"), { export: "MyPrizes" });
+const Winners = lazy(() => import("./pages/public"), { export: "Winners" });
 const NotFound = lazy(() => import("./pages/public"), { export: "NotFound" });
 const Login = lazy(() => import("./pages/admin"), { export: "Login" });
 const LegalPage = lazy(() => import("./pages/legal"), { export: "LegalPage" });
@@ -24,13 +24,7 @@ const ActivityLog = lazy(() => import("./pages/admin"), {
 const EventEditor = lazy(() => import("./pages/admin-events"), {
   export: "EventEditor",
 });
-const AdminPrizes = lazy(() => import("./pages/admin-prizes"), {
-  export: "AdminPrizes",
-});
-const Inventory = lazy(() => import("./pages/admin-prizes"), {
-  export: "Inventory",
-});
-const WinnerPage = lazy(() => import("./pages/admin-prizes"), {
+const WinnerPage = lazy(() => import("./pages/admin-winners"), {
   export: "WinnerPage",
 });
 
@@ -39,7 +33,7 @@ function localized(prefix: string): RouteDefinition[] {
     { path: prefix || "/", component: Home },
     { path: prefix + "/giveaways", component: Home },
     { path: prefix + "/giveaways/:slug", component: Detail },
-    { path: prefix + "/my/prizes", component: MyPrizes },
+    { path: prefix + "/winners", component: Winners },
     {
       path: prefix + "/legal/privacy-policy",
       component: () => <LegalPage kind="privacy" />,
@@ -61,14 +55,7 @@ function localized(prefix: string): RouteDefinition[] {
         { path: "/events", component: AdminEvents },
         { path: "/events/new", component: EventEditor },
         { path: "/events/:id", component: EventEditor },
-        { path: "/prizes", component: AdminPrizes },
-        { path: "/inventory", component: Inventory },
-        { path: "/winners", component: () => <WinnerPage mode="winners" /> },
-        { path: "/claims", component: () => <WinnerPage mode="claims" /> },
-        {
-          path: "/notifications",
-          component: () => <WinnerPage mode="notifications" />,
-        },
+        { path: "/winners", component: WinnerPage },
         { path: "/audit", component: ActivityLog },
         { path: "/settings", component: AdminSettings },
       ],

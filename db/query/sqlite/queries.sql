@@ -32,75 +32,11 @@ VALUES (sqlc.arg(state_hash),sqlc.arg(verifier),sqlc.arg(return_path),sqlc.arg(e
 DELETE FROM oauth_flows WHERE state_hash = sqlc.arg(state_hash) AND expires_at > sqlc.arg(now_at) AND deleted_at IS NULL
 RETURNING verifier,return_path,purpose,nonce;
 
--- name: CreateClaimSession :exec
-INSERT INTO claim_sessions (token,identity,expires_at) VALUES (sqlc.arg(token),sqlc.arg(identity),sqlc.arg(expires_at));
-
--- name: ClaimIdentity :one
-SELECT identity FROM claim_sessions WHERE token = sqlc.arg(token) AND expires_at > sqlc.arg(now_at) AND deleted_at IS NULL;
-
--- name: DeleteClaimSession :exec
-DELETE FROM claim_sessions WHERE token = sqlc.arg(token) AND deleted_at IS NULL;
-
 -- name: PurgeSessions :exec
 DELETE FROM sessions WHERE expires_at <= sqlc.arg(now_at) AND deleted_at IS NULL;
 
--- name: PurgeClaimsSessions :exec
-DELETE FROM claim_sessions WHERE expires_at <= sqlc.arg(now_at) AND deleted_at IS NULL;
-
 -- name: PurgeFlows :exec
 DELETE FROM oauth_flows WHERE expires_at <= sqlc.arg(now_at) AND deleted_at IS NULL;
-
--- name: CreatePrize :exec
-INSERT INTO prizes (id,name,image,summary,description,value_label,kind,instructions,expiry,secret,enabled,created_at,updated_at)
-VALUES (sqlc.arg(id),sqlc.arg(name),sqlc.arg(image),sqlc.arg(summary),sqlc.arg(description),sqlc.arg(value_label),
-sqlc.arg(kind),sqlc.arg(instructions),sqlc.arg(expiry),sqlc.arg(secret),sqlc.arg(enabled),sqlc.arg(created_at),sqlc.arg(updated_at));
-
--- name: UpdatePrize :execrows
-UPDATE prizes SET name=sqlc.arg(name),image=sqlc.arg(image),summary=sqlc.arg(summary),description=sqlc.arg(description),
-value_label=sqlc.arg(value_label),instructions=sqlc.arg(instructions),expiry=sqlc.arg(expiry),secret=sqlc.arg(secret),
-enabled=sqlc.arg(enabled),updated_at=sqlc.arg(updated_at) WHERE id=sqlc.arg(id) AND deleted_at IS NULL;
-
--- name: Prize :one
-SELECT * FROM prizes WHERE id=sqlc.arg(id) AND deleted_at IS NULL;
-
--- name: Prizes :many
-SELECT * FROM prizes WHERE deleted_at IS NULL ORDER BY created_at DESC,id;
-
--- name: AddInventory :execrows
-INSERT INTO inventory (id,prize_id,fingerprint,secret,expiry,created_at)
-VALUES (sqlc.arg(id),sqlc.arg(prize_id),sqlc.arg(fingerprint),sqlc.arg(secret),sqlc.arg(expiry),sqlc.arg(created_at))
-ON CONFLICT (prize_id,fingerprint) DO NOTHING;
-
--- name: Inventory :many
-SELECT id,prize_id,fingerprint,expiry,winner_id,claimed_at,enabled,created_at FROM inventory
-WHERE deleted_at IS NULL ORDER BY created_at DESC,id;
-
--- name: AvailableInventory :many
-SELECT id FROM inventory WHERE prize_id=sqlc.arg(prize_id) AND enabled=TRUE AND winner_id IS NULL
-AND (expiry=0 OR expiry>sqlc.arg(now_at)) AND deleted_at IS NULL ORDER BY created_at,id
-LIMIT sqlc.arg(max_items);
-
--- name: RemoveInventory :execrows
-UPDATE inventory SET enabled=FALSE WHERE id=sqlc.arg(id) AND winner_id IS NULL AND deleted_at IS NULL;
-
--- name: ReserveInventory :execrows
-UPDATE inventory SET winner_id=sqlc.arg(winner_id) WHERE id=sqlc.arg(id) AND enabled=TRUE AND winner_id IS NULL AND deleted_at IS NULL;
-
--- name: WinnerInventory :one
-SELECT * FROM inventory WHERE winner_id=sqlc.arg(winner_id) AND deleted_at IS NULL;
-
--- name: ClaimInventory :execrows
-UPDATE inventory SET claimed_at=sqlc.arg(claimed_at) WHERE winner_id=sqlc.arg(winner_id) AND claimed_at=0 AND deleted_at IS NULL;
-
--- name: ReleaseInventory :exec
-UPDATE inventory SET winner_id=NULL
-WHERE claimed_at=0 AND deleted_at IS NULL AND winner_id IN (
-  SELECT w.id FROM winners w JOIN giveaways g ON g.id=w.giveaway_id AND g.deleted_at IS NULL
-  WHERE w.claimed_at=0 AND w.deleted_at IS NULL AND g.stage='published' AND g.claim_by>0 AND g.claim_by<=sqlc.arg(now_at)
-);
-
--- name: PurgeInventorySecrets :exec
-UPDATE inventory SET secret='' WHERE claimed_at>0 AND claimed_at<=sqlc.arg(cutoff) AND secret<>'' AND deleted_at IS NULL;
 
 -- name: CreateGiveaway :exec
 INSERT INTO giveaways (id,slug,title,organizer,cover,summary,description,rules,video_id,timezone,starts_at,ends_at,draw_at,
@@ -133,17 +69,15 @@ UPDATE giveaways SET stage=sqlc.arg(stage),updated_at=sqlc.arg(updated_at)
 WHERE id=sqlc.arg(id) AND stage=sqlc.arg(previous) AND deleted_at IS NULL;
 
 -- name: AddAward :exec
-INSERT INTO awards (id,giveaway_id,prize_id,name,quantity,position)
-VALUES (sqlc.arg(id),sqlc.arg(giveaway_id),sqlc.arg(prize_id),sqlc.arg(name),sqlc.arg(quantity),sqlc.arg(position));
+INSERT INTO awards (id,giveaway_id,name,prize,quantity,position)
+VALUES (sqlc.arg(id),sqlc.arg(giveaway_id),sqlc.arg(name),sqlc.arg(prize),sqlc.arg(quantity),sqlc.arg(position));
 
 -- name: RemoveAwards :exec
 DELETE FROM awards WHERE giveaway_id=sqlc.arg(giveaway_id) AND deleted_at IS NULL;
 
 -- name: Awards :many
-SELECT a.id,a.giveaway_id,a.prize_id,a.name,a.quantity,a.position,p.name AS prize_name,p.image AS prize_image,
-p.kind,p.summary,p.description,p.instructions,p.value_label,p.expiry,p.enabled,p.secret
-FROM awards a JOIN prizes p ON p.id=a.prize_id AND p.deleted_at IS NULL
-WHERE a.deleted_at IS NULL ORDER BY a.giveaway_id,a.position;
+SELECT id,giveaway_id,name,prize,quantity,position FROM awards
+WHERE deleted_at IS NULL ORDER BY giveaway_id,position;
 
 -- name: SetSync :execrows
 UPDATE giveaways SET sync_state=sqlc.arg(sync_state),sync_error=sqlc.arg(sync_error),sync_at=sqlc.arg(sync_at),
@@ -172,7 +106,6 @@ SELECT * FROM comments WHERE giveaway_id=sqlc.arg(giveaway_id) AND deleted_at IS
 AND (lower(author) LIKE sqlc.arg(pattern) OR lower(body) LIKE sqlc.arg(pattern))
 ORDER BY published_at DESC,comment_id LIMIT sqlc.arg(max_items) OFFSET sqlc.arg(skip_items);
 
-
 -- name: AddDraw :exec
 INSERT INTO draws (giveaway_id,actor,created_at,candidates,pool_digest)
 VALUES (sqlc.arg(giveaway_id),sqlc.arg(actor),sqlc.arg(created_at),sqlc.arg(candidates),sqlc.arg(pool_digest));
@@ -181,38 +114,16 @@ VALUES (sqlc.arg(giveaway_id),sqlc.arg(actor),sqlc.arg(created_at),sqlc.arg(cand
 SELECT * FROM draws WHERE giveaway_id=sqlc.arg(giveaway_id) AND deleted_at IS NULL;
 
 -- name: AddWinner :exec
-INSERT INTO winners (id,giveaway_id,award_id,prize_id,award_name,prize_name,prize_image,kind,instructions,prize_expiry,
-secret,channel_hash,author,masked_name,comment_id,comment_body,comment_published_at,position,drawn_at)
-VALUES (sqlc.arg(id),sqlc.arg(giveaway_id),sqlc.arg(award_id),sqlc.arg(prize_id),sqlc.arg(award_name),sqlc.arg(prize_name),
-sqlc.arg(prize_image),sqlc.arg(kind),sqlc.arg(instructions),sqlc.arg(prize_expiry),sqlc.arg(secret),sqlc.arg(channel_hash),
+INSERT INTO winners (id,giveaway_id,award_id,award_name,prize_name,channel_hash,author,masked_name,comment_id,
+comment_body,comment_published_at,position,drawn_at)
+VALUES (sqlc.arg(id),sqlc.arg(giveaway_id),sqlc.arg(award_id),sqlc.arg(award_name),sqlc.arg(prize_name),sqlc.arg(channel_hash),
 sqlc.arg(author),sqlc.arg(masked_name),sqlc.arg(comment_id),sqlc.arg(comment_body),sqlc.arg(comment_published_at),sqlc.arg(position),sqlc.arg(drawn_at));
 
 -- name: GiveawayWinners :many
 SELECT * FROM winners WHERE giveaway_id=sqlc.arg(giveaway_id) AND deleted_at IS NULL ORDER BY position;
 
--- name: Winner :one
-SELECT * FROM winners WHERE id=sqlc.arg(id) AND deleted_at IS NULL;
-
 -- name: AllWinners :many
 SELECT * FROM winners WHERE deleted_at IS NULL ORDER BY drawn_at DESC,position;
-
--- name: SetClaimed :execrows
-UPDATE winners SET claimed_at=sqlc.arg(claimed_at),contact=sqlc.arg(contact) WHERE id=sqlc.arg(id) AND claimed_at=0 AND deleted_at IS NULL;
-
--- name: SetFulfilled :execrows
-UPDATE winners SET fulfilled_at=sqlc.arg(fulfilled_at)
-WHERE id=sqlc.arg(id) AND kind='manual' AND claimed_at>0 AND fulfilled_at=0 AND deleted_at IS NULL;
-
--- name: SetNotified :execrows
-UPDATE winners SET notified_at=sqlc.arg(notified_at) WHERE id=sqlc.arg(id) AND notified_at=0 AND deleted_at IS NULL;
-
-
--- name: PurgeWinnerSecrets :exec
-UPDATE winners SET secret='',contact='' WHERE deleted_at IS NULL AND (secret<>'' OR contact<>'')
-AND ((claimed_at>0 AND claimed_at<=sqlc.arg(cutoff)) OR
-(claimed_at=0 AND giveaway_id IN (
-  SELECT g.id FROM giveaways g WHERE g.claim_by>0 AND g.claim_by<=sqlc.arg(now_at) AND g.deleted_at IS NULL
-)));
 
 -- name: AddAudit :exec
 INSERT INTO audit_logs (id,actor,action,subject,created_at)

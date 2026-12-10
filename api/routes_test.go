@@ -104,9 +104,6 @@ func TestGoogleCallbackCreatesOnlyAnAdminSession(t *testing.T) {
 	}
 	var session *http.Cookie
 	for _, cookie := range completed.Result().Cookies() {
-		if cookie.Name == "claim_token" {
-			t.Fatal("administrator login created a participant claim session")
-		}
 		if cookie.Name == "session_token" {
 			session = cookie
 		}
@@ -197,20 +194,28 @@ func TestAdminAuthorizationAndCSRF(t *testing.T) {
 	if err := json.Unmarshal(profile.Body.Bytes(), &envelope); err != nil || envelope.Data.Email != cfg.AdminEmail || envelope.Data.Name != "Google administrator" || envelope.Data.Avatar != "https://lh3.googleusercontent.com/avatar" {
 		t.Fatalf("Google profile missing from the administrator session: %s", profile.Body)
 	}
-	const prize = `{"name":"Test","kind":"code","enabled":true}`
-	status(send("POST", "/api/v1/admin/prizes", prize, "http://localhost:5173", false, cookie), 403)
-	status(send("POST", "/api/v1/admin/prizes", prize, "https://untrusted.example", true, cookie), 403)
-	status(send("POST", "/api/v1/admin/prizes", prize, "http://localhost:5173", true, cookie), 200)
+	const event = `{"title":"Request check","slug":"request-check","video":"dQw4w9WgXcQ","start":1,"end":2,` +
+		`"awards":[{"name":"First","prize":"Gift card","quantity":1}]}`
+	status(send("POST", "/api/v1/admin/giveaways", event, "http://localhost:5173", false, cookie), 403)
+	status(send("POST", "/api/v1/admin/giveaways", event, "https://untrusted.example", true, cookie), 403)
+	status(send("POST", "/api/v1/admin/giveaways", event, "http://localhost:5173", true, cookie), 200)
+	// Prizes are sent by the organizer personally: the prize library, code
+	// inventory and delivery tracking endpoints are gone.
+	status(send("GET", "/api/v1/admin/prizes", "", "", false, cookie), 404)
+	status(send("POST", "/api/v1/admin/prizes", `{}`, "http://localhost:5173", true, cookie), 404)
+	status(send("GET", "/api/v1/admin/inventory", "", "", false, cookie), 404)
+	status(send("GET", "/api/v1/admin/winners/any/prize", "", "", false, cookie), 404)
+	status(send("POST", "/api/v1/admin/winners/any/fulfill", "{}", "http://localhost:5173", true, cookie), 404)
+	status(send("GET", "/api/v1/admin/winners", "", "", false, cookie), 200)
 	status(send("POST", "/api/v1/me/erase", `{"confirm":true}`, "http://localhost:5173", true, nil), 404)
 	status(send("POST", "/api/v1/me/erase", `{"confirm":true}`, "http://localhost:5173", true, cookie), 404)
-	const claimToken = "participant-session"
-	claimDigest := sha256.Sum256([]byte(claimToken))
-	if err := db.CreateClaimSession(ctx, repo.CreateClaimSessionParams{Token: hex.EncodeToString(claimDigest[:]), Identity: "participant-channel", ExpiresAt: time.Now().Add(time.Hour).Unix()}); err != nil {
-		t.Fatal(err)
-	}
-	claimCookie := &http.Cookie{Name: "claim_token", Value: claimToken}
-	status(send("POST", "/api/v1/me/erase", `{"confirm":true}`, "http://localhost:5173", true, claimCookie), 404)
-	status(send("GET", "/api/v1/me/prizes", "", "", false, claimCookie), 200)
+	// Participants no longer sign in: the YouTube OAuth flow and claim endpoints are gone,
+	// and the winners list is public.
+	status(send("GET", "/api/v1/auth/youtube", "", "", false, nil), 404)
+	status(send("GET", "/api/v1/me/prizes", "", "", false, nil), 404)
+	status(send("POST", "/api/v1/me/prizes/any/claim", "{}", "http://localhost:5173", true, nil), 404)
+	status(send("GET", "/api/v1/winners", "", "", false, nil), 200)
+	status(send("GET", "/api/v1/admin/winners", "", "", false, nil), 401)
 	status(send("GET", "/api/v1/missing", "", "", false, cookie), 404)
 	status(send("GET", "/missing", "", "", false, nil), 404)
 	status(send("HEAD", "/en/giveaways/missing", "", "", false, nil), 404)
@@ -248,7 +253,7 @@ func TestLocalizedPagesAndOAuthReturns(t *testing.T) {
 		server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		return response
 	}
-	for _, path := range []string{"/", "/en", "/en/", "/my/prizes", "/en/my/prizes", "/admin/login", "/en/admin/login",
+	for _, path := range []string{"/", "/en", "/en/", "/winners", "/en/winners", "/admin/login", "/en/admin/login", "/admin/winners",
 		"/legal/privacy-policy", "/legal/terms", "/legal/cookies", "/en/legal/privacy-policy", "/en/legal/terms", "/en/legal/cookies"} {
 		if response := send(path); response.Code != http.StatusOK {
 			t.Errorf("%s: got %d, want 200", path, response.Code)
@@ -268,13 +273,17 @@ func TestLocalizedPagesAndOAuthReturns(t *testing.T) {
 		"/zh-cn/legal/privacy-policy":        "/legal/privacy-policy",
 		"/zh-cn/legal/terms":                 "/legal/terms",
 		"/zh-cn/legal/cookies":               "/legal/cookies",
+		"/my/prizes":                         "/winners",
+		"/my/prizes/":                        "/winners",
+		"/en/my/prizes":                      "/en/winners",
 	} {
 		response := send(path)
 		if response.Code != http.StatusPermanentRedirect || response.Header().Get("Location") != target {
 			t.Errorf("%s: got %d redirect %q, want 308 %q", path, response.Code, response.Header().Get("Location"), target)
 		}
 	}
-	for _, path := range []string{"/en/missing", "/english", "/enough/my/prizes", "/demo", "/demo/results", "/en/demo", "/en/demo/results"} {
+	for _, path := range []string{"/en/missing", "/english", "/enough/my/prizes", "/demo", "/demo/results", "/en/demo", "/en/demo/results",
+		"/admin/prizes", "/admin/inventory", "/admin/claims", "/admin/notifications"} {
 		if response := send(path); response.Code != http.StatusNotFound {
 			t.Errorf("%s: got %d, want 404", path, response.Code)
 		}
@@ -284,33 +293,8 @@ func TestLocalizedPagesAndOAuthReturns(t *testing.T) {
 			t.Errorf("HEAD %s: got status %d and %d body bytes, want 404 with no body", path, response.Code, response.Body.Len())
 		}
 	}
-	for raw, want := range map[string]string{
-		"/my/prizes":         "/my/prizes",
-		"/en/my/prizes":      "/en/my/prizes",
-		"/zh-cn/my/prizes":   "/zh-cn/my/prizes",
-		"https://evil.test/": "/my/prizes",
-	} {
-		response := send("/api/v1/auth/youtube?return=" + url.QueryEscape(raw))
-		if response.Code != http.StatusSeeOther {
-			t.Fatalf("OAuth return %q: got %d", raw, response.Code)
-		}
-		var state, returnPath string
-		for _, cookie := range response.Result().Cookies() {
-			switch cookie.Name {
-			case "youtube_oauth":
-				state = cookie.Value
-			case "youtube_return":
-				returnPath = cookie.Value
-			}
-		}
-		digest := sha256.Sum256([]byte(state))
-		flow, err := db.ConsumeFlow(ctx, repo.ConsumeFlowParams{StateHash: hex.EncodeToString(digest[:]), NowAt: time.Now().Unix()})
-		if err != nil || returnPath != want || flow.ReturnPath != want {
-			t.Errorf("OAuth return %q: cookie=%q flow=%q err=%v, want %q", raw, returnPath, flow.ReturnPath, err, want)
-		}
-	}
 	for lang, want := range map[string]string{"": "请先登录。", "zh-CN": "请先登录。", "en-US": "Please sign in."} {
-		request := httptest.NewRequest(http.MethodGet, "/api/v1/me/prizes", nil)
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/giveaways", nil)
 		request.Header.Set("Accept-Language", lang)
 		response := httptest.NewRecorder()
 		server.ServeHTTP(response, request)

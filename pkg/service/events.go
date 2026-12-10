@@ -43,8 +43,7 @@ func event(row repo.Giveaway, awards []repo.AwardsRow, now int64) model.Event {
 		Status: eventStatus(row, now), Awards: []model.Award{},
 	}
 	for _, award := range awards {
-		out.Awards = append(out.Awards, model.Award{AwardInput: model.AwardInput{PrizeID: award.PrizeID, Name: award.Name, Quantity: award.Quantity},
-			PrizeName: award.PrizeName, Image: award.PrizeImage, Summary: award.Summary, Description: award.Description, ValueLabel: award.ValueLabel})
+		out.Awards = append(out.Awards, model.Award{Name: award.Name, Prize: award.Prize, Quantity: award.Quantity})
 		out.Slots += award.Quantity
 	}
 	return out
@@ -96,7 +95,9 @@ func (s *Service) SaveEvent(ctx context.Context, actor, id string, input model.E
 	var count int64
 	for i, award := range input.Awards {
 		award.Name = strings.TrimSpace(award.Name)
-		if award.Quantity <= 0 || award.Quantity > 500 || award.Name == "" || award.PrizeID == "" {
+		award.Prize = strings.TrimSpace(award.Prize)
+		if award.Quantity <= 0 || award.Quantity > 500 || award.Name == "" || len(award.Name) > 200 ||
+			award.Prize == "" || len(award.Prize) > 500 {
 			return "", model.Fail(400, "invalid")
 		}
 		input.Awards[i] = award
@@ -115,30 +116,7 @@ func (s *Service) SaveEvent(ctx context.Context, actor, id string, input model.E
 	}
 	now := s.seconds()
 	err = s.db.Atomic(ctx, func(q repo.Queries) error {
-		at := max(now, input.End, input.ClaimBy)
-		allPrizes, err := q.Prizes(ctx)
-		if err != nil {
-			return err
-		}
-		prizes := map[string]repo.Prize{}
-		for _, prize := range allPrizes {
-			prizes[prize.ID] = prize
-		}
-		needed := map[string]int64{}
-		for _, award := range input.Awards {
-			p, ok := prizes[award.PrizeID]
-			if !ok || !p.Enabled || (p.Expiry != 0 && p.Expiry <= at) {
-				return model.Fail(400, "invalidPrize")
-			}
-			if p.Kind == "code" {
-				needed[p.ID] += award.Quantity
-			}
-		}
-		for prizeID, n := range needed {
-			if _, err := stock(ctx, q, prizeID, n, at); err != nil {
-				return err
-			}
-		}
+		var err error
 		if creating {
 			err = q.CreateGiveaway(ctx, repo.CreateGiveawayParams{ID: id, Slug: input.Slug, Title: input.Title, Organizer: input.Organizer,
 				Cover: input.Cover, Summary: input.Summary, Description: input.Description, Rules: input.Rules, VideoID: video,
@@ -161,7 +139,7 @@ func (s *Service) SaveEvent(ctx context.Context, actor, id string, input model.E
 			return err
 		}
 		for i, award := range input.Awards {
-			if err := q.AddAward(ctx, repo.AddAwardParams{ID: uuid.NewString(), GiveawayID: id, PrizeID: award.PrizeID, Name: award.Name,
+			if err := q.AddAward(ctx, repo.AddAwardParams{ID: uuid.NewString(), GiveawayID: id, Name: award.Name, Prize: award.Prize,
 				Quantity: award.Quantity, Position: int64(i)}); err != nil {
 				return err
 			}
@@ -188,11 +166,7 @@ func (s *Service) PublicEvents(ctx context.Context) ([]model.Event, error) {
 	out := make([]model.Event, 0, len(rows))
 	now := s.seconds()
 	for _, row := range rows {
-		public := event(row, group[row.ID], now)
-		for i := range public.Awards {
-			public.Awards[i].PrizeID = ""
-		}
-		out = append(out, public)
+		out = append(out, event(row, group[row.ID], now))
 	}
 	return out, nil
 }
@@ -208,17 +182,49 @@ func (s *Service) PublicEvent(ctx context.Context, slug string) (model.Event, er
 	}
 	now := s.seconds()
 	out := event(row, gatherAwards(awards)[row.ID], now)
-	for i := range out.Awards {
-		out.Awards[i].PrizeID = ""
-	}
 	if row.Stage == "published" {
 		winners, err := s.db.GiveawayWinners(ctx, row.ID)
 		if err != nil {
 			return model.Event{}, err
 		}
 		for _, winner := range winners {
-			out.Winners = append(out.Winners, publicWinner(winner, row, now))
+			out.Winners = append(out.Winners, publicWinner(winner))
 		}
+	}
+	return out, nil
+}
+
+// PublicResults lists public giveaways whose results are published, together
+// with their winners and winning comments, for the public winners page.
+func (s *Service) PublicResults(ctx context.Context) ([]model.Event, error) {
+	rows, err := s.db.PublicGiveaways(ctx)
+	if err != nil {
+		return nil, err
+	}
+	awards, err := s.db.Awards(ctx)
+	if err != nil {
+		return nil, err
+	}
+	winners, err := s.db.AllWinners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byEvent := map[string][]repo.Winner{}
+	for _, w := range winners {
+		byEvent[w.GiveawayID] = append(byEvent[w.GiveawayID], w)
+	}
+	group := gatherAwards(awards)
+	now := s.seconds()
+	out := []model.Event{}
+	for _, row := range rows {
+		if row.Stage != "published" {
+			continue
+		}
+		result := event(row, group[row.ID], now)
+		for _, w := range byEvent[row.ID] {
+			result.Winners = append(result.Winners, publicWinner(w))
+		}
+		out = append(out, result)
 	}
 	return out, nil
 }

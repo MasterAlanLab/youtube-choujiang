@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -89,45 +87,6 @@ func (s *Service) fingerprint(purpose, value string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func (s *Service) cipher() (cipher.AEAD, error) {
-	block, err := aes.NewCipher(s.Config.Key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
-}
-
-func (s *Service) encrypt(value string) (string, error) {
-	if value == "" {
-		return "", nil
-	}
-	if s.Config.MemoryKey {
-		return "", model.Fail(503, "prizeConfig")
-	}
-	gcm, err := s.cipher()
-	if err != nil {
-		return "", err
-	}
-	nonce := randomBytes(gcm.NonceSize())
-	return base64.RawStdEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(value), nil)), nil
-}
-
-func (s *Service) decrypt(value string) (string, error) {
-	if value == "" {
-		return "", nil
-	}
-	gcm, err := s.cipher()
-	if err != nil {
-		return "", err
-	}
-	raw, err := base64.RawStdEncoding.DecodeString(value)
-	if err != nil || len(raw) < gcm.NonceSize() {
-		return "", errors.New("invalid encrypted prize")
-	}
-	clear, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], nil)
-	return string(clear), err
-}
-
 func audit(ctx context.Context, q repo.Queries, actor, action, subject string, now int64) error {
 	return q.AddAudit(ctx, repo.AddAuditParams{ID: uuid.NewString(), Actor: actor, Action: action, Subject: subject, CreatedAt: now})
 }
@@ -160,20 +119,17 @@ func (s *Service) StartMaintenance(ctx context.Context) {
 
 func (s *Service) Maintain(ctx context.Context) error {
 	now := s.seconds()
-	old := s.now().Add(-retention).Unix()
 	return s.db.Atomic(ctx, func(q repo.Queries) error {
 		for _, task := range []struct {
 			run    func(context.Context, int64) error
 			before int64
 		}{
-			{q.PurgeSessions, now}, {q.PurgeClaimsSessions, now}, {q.PurgeFlows, now},
-			{q.PurgeInventorySecrets, old},
-			{q.RecoverSync, now - 1800}, {q.ReleaseInventory, now},
+			{q.PurgeSessions, now}, {q.PurgeFlows, now}, {q.RecoverSync, now - 1800},
 		} {
 			if err := task.run(ctx, task.before); err != nil {
 				return err
 			}
 		}
-		return q.PurgeWinnerSecrets(ctx, repo.PurgeWinnerSecretsParams{Cutoff: old, NowAt: now})
+		return nil
 	})
 }

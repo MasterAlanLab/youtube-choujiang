@@ -17,8 +17,8 @@ import (
 )
 
 const sessionCookie = "session_token"
-const claimCookie = "claim_token"
 const oauthCookie = "youtube_oauth"
+const returnCookie = "youtube_return"
 
 type Handler struct{ S *service.Service }
 
@@ -100,11 +100,6 @@ func actor(c *echo.Context) string {
 	return user.ID
 }
 
-func identity(c *echo.Context) []string {
-	channels, _ := c.Get("identity").([]string)
-	return channels
-}
-
 func (h Handler) Require(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		user, err := h.S.User(c.Request().Context(), cookie(c, sessionCookie))
@@ -126,21 +121,11 @@ func RequireAdmin(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-func (h Handler) RequireClaim(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c *echo.Context) error {
-		channels, err := h.S.ClaimIdentity(c.Request().Context(), cookie(c, claimCookie))
-		if err != nil {
-			return err
-		}
-		c.Set("identity", channels)
-		return next(c)
-	}
-}
-
 func (h Handler) Settings(c *echo.Context) error {
 	return result(c, map[string]any{
 		"name": h.S.Config.SiteName, "operator": h.S.Config.Operator, "contact": h.S.Config.Contact, "privacy": h.S.Config.PrivacyURL,
 		"youtube": h.S.YT.Key != "", "oauth": h.S.OAuthEnabled(),
+		"prizeEmail": h.S.Config.PrizeEmail, "prizeTelegram": h.S.Config.PrizeTelegram,
 	}, nil)
 }
 
@@ -158,38 +143,24 @@ func (h Handler) Logout(c *echo.Context) error {
 
 func oauthRedirect(c *echo.Context, path string, err error) error {
 	if err != nil {
-		if path == "/admin" || path == "/en/admin" || path == "/zh-cn/admin" {
-			path += "/login"
-		}
 		key := "internal"
 		var oauthErr *model.Error
 		if errors.As(err, &oauthErr) {
 			key = oauthErr.Key
 		}
-		path += "?oauth=" + url.QueryEscape(key)
+		path += "/login?oauth=" + url.QueryEscape(key)
 	}
 	return c.Redirect(http.StatusSeeOther, path)
 }
 
-func (h Handler) OAuth(c *echo.Context) error {
-	path := service.OAuthReturnPath(service.ClaimOAuth, c.QueryParam("return"))
-	dest, state, err := h.S.BeginOAuth(c.Request().Context(), path)
-	if err != nil {
-		return oauthRedirect(c, path, err)
-	}
-	h.setCookie(c, oauthCookie, state, service.FlowTTL)
-	h.setCookie(c, "youtube_return", path, service.FlowTTL)
-	return c.Redirect(http.StatusSeeOther, dest)
-}
-
 func (h Handler) GoogleOAuth(c *echo.Context) error {
-	path := service.OAuthReturnPath(service.AdminOAuth, c.QueryParam("return"))
+	path := service.OAuthReturnPath(c.QueryParam("return"))
 	dest, state, err := h.S.BeginGoogleOAuth(c.Request().Context(), path)
 	if err != nil {
 		return oauthRedirect(c, path, err)
 	}
 	h.setCookie(c, oauthCookie, state, service.FlowTTL)
-	h.setCookie(c, "youtube_return", path, service.FlowTTL)
+	h.setCookie(c, returnCookie, path, service.FlowTTL)
 	return c.Redirect(http.StatusSeeOther, dest)
 }
 
@@ -197,39 +168,19 @@ func (h Handler) OAuthCallback(c *echo.Context) error {
 	completed, err := h.S.OAuthCallback(c.Request().Context(), cookie(c, oauthCookie), c.QueryParam("state"), c.QueryParam("code"))
 	path := completed.ReturnPath
 	if path == "" {
-		raw := cookie(c, "youtube_return")
-		purpose := service.ClaimOAuth
-		if raw == "/admin" || raw == "/en/admin" || raw == "/zh-cn/admin" {
-			purpose = service.AdminOAuth
-		}
-		path = service.OAuthReturnPath(purpose, raw)
+		path = service.OAuthReturnPath(cookie(c, returnCookie))
 	}
 	h.setCookie(c, oauthCookie, "", -time.Second)
-	h.setCookie(c, "youtube_return", "", -time.Second)
+	h.setCookie(c, returnCookie, "", -time.Second)
 	if err == nil {
-		if completed.Purpose == service.AdminOAuth {
-			if old := cookie(c, sessionCookie); old != "" {
-				if err := h.S.Logout(c.Request().Context(), old); err != nil {
-					return err
-				}
+		if old := cookie(c, sessionCookie); old != "" {
+			if err := h.S.Logout(c.Request().Context(), old); err != nil {
+				return err
 			}
-			h.setCookie(c, sessionCookie, completed.Token, h.S.Config.SessionTTL)
-		} else {
-			if old := cookie(c, claimCookie); old != "" {
-				if err := h.S.ClaimLogout(c.Request().Context(), old); err != nil {
-					return err
-				}
-			}
-			h.setCookie(c, claimCookie, completed.Token, service.ClaimTTL)
 		}
+		h.setCookie(c, sessionCookie, completed.Token, h.S.Config.SessionTTL)
 	}
 	return oauthRedirect(c, path, err)
-}
-
-func (h Handler) ClaimLogout(c *echo.Context) error {
-	err := h.S.ClaimLogout(c.Request().Context(), cookie(c, claimCookie))
-	h.setCookie(c, claimCookie, "", -time.Second)
-	return result(c, true, err)
 }
 
 func (h Handler) Events(c *echo.Context) error {
@@ -242,25 +193,9 @@ func (h Handler) Event(c *echo.Context) error {
 	return result(c, row, err)
 }
 
-func (h Handler) MyPrizes(c *echo.Context) error {
-	rows, err := h.S.Wins(c.Request().Context(), identity(c), false)
+func (h Handler) Results(c *echo.Context) error {
+	rows, err := h.S.PublicResults(c.Request().Context())
 	return result(c, rows, err)
-}
-
-func (h Handler) Claim(c *echo.Context) error {
-	input, err := body[struct {
-		Contact string `json:"contact"`
-	}](c)
-	if err != nil {
-		return err
-	}
-	row, err := h.S.Claim(c.Request().Context(), identity(c), c.Param("id"), input.Contact, true)
-	return result(c, row, err)
-}
-
-func (h Handler) Content(c *echo.Context) error {
-	row, err := h.S.Claim(c.Request().Context(), identity(c), c.Param("id"), "", false)
-	return result(c, row, err)
 }
 
 func (h Handler) AdminEvents(c *echo.Context) error {
@@ -311,50 +246,9 @@ func (h Handler) Comments(c *echo.Context) error {
 	return result(c, rows, err)
 }
 
-func (h Handler) Prizes(c *echo.Context) error {
-	rows, err := h.S.Prizes(c.Request().Context())
-	return result(c, rows, err)
-}
-
-func (h Handler) SavePrize(c *echo.Context) error {
-	input, err := body[model.PrizeInput](c)
-	if err != nil {
-		return err
-	}
-	id, err := h.S.SavePrize(c.Request().Context(), actor(c), c.Param("id"), input)
-	return result(c, map[string]string{"id": id}, err)
-}
-
-func (h Handler) Stock(c *echo.Context) error {
-	rows, err := h.S.Inventory(c.Request().Context())
-	return result(c, rows, err)
-}
-
-func (h Handler) ImportStock(c *echo.Context) error {
-	input, err := body[[]service.StockInput](c)
-	if err != nil {
-		return err
-	}
-	n, err := h.S.ImportInventory(c.Request().Context(), actor(c), c.Param("id"), input)
-	return result(c, map[string]int64{"added": n, "duplicates": int64(len(input)) - n}, err)
-}
-
-func (h Handler) DisableStock(c *echo.Context) error {
-	return result(c, true, h.S.DisableStock(c.Request().Context(), actor(c), c.Param("id")))
-}
-
 func (h Handler) Winners(c *echo.Context) error {
-	rows, err := h.S.Wins(c.Request().Context(), nil, true)
+	rows, err := h.S.Wins(c.Request().Context())
 	return result(c, rows, err)
-}
-
-func (h Handler) Contact(c *echo.Context) error {
-	contact, err := h.S.ManualContact(c.Request().Context(), c.Param("id"))
-	return result(c, map[string]string{"contact": contact}, err)
-}
-
-func (h Handler) WinnerAction(c *echo.Context) error {
-	return result(c, true, h.S.WinnerAction(c.Request().Context(), actor(c), c.Param("id"), c.Param("action")))
 }
 
 func (h Handler) Audit(c *echo.Context) error {

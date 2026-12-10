@@ -17,38 +17,23 @@ type AddAuditParams = s.AddAuditParams
 type AddAwardParams = s.AddAwardParams
 type AddCommentParams = s.AddCommentParams
 type AddDrawParams = s.AddDrawParams
-type AddInventoryParams = s.AddInventoryParams
 type AddWinnerParams = s.AddWinnerParams
 type AuditLog = s.AuditLog
-type AvailableInventoryParams = s.AvailableInventoryParams
 type AwardsRow = s.AwardsRow
-type ClaimIdentityParams = s.ClaimIdentityParams
-type ClaimInventoryParams = s.ClaimInventoryParams
 type Comment = s.Comment
 type ConsumeFlowParams = s.ConsumeFlowParams
 type ConsumeFlowRow = s.ConsumeFlowRow
-type CreateClaimSessionParams = s.CreateClaimSessionParams
 type CreateFlowParams = s.CreateFlowParams
 type CreateGiveawayParams = s.CreateGiveawayParams
-type CreatePrizeParams = s.CreatePrizeParams
 type CreateSessionParams = s.CreateSessionParams
 type Draw = s.Draw
 type Giveaway = s.Giveaway
-type Inventory = s.Inventory
-type InventoryRow = s.InventoryRow
 type LinkGoogleSubjectParams = s.LinkGoogleSubjectParams
 type PreviewCommentsParams = s.PreviewCommentsParams
-type Prize = s.Prize
-type PurgeWinnerSecretsParams = s.PurgeWinnerSecretsParams
-type ReserveInventoryParams = s.ReserveInventoryParams
 type SessionUserParams = s.SessionUserParams
-type SetClaimedParams = s.SetClaimedParams
-type SetFulfilledParams = s.SetFulfilledParams
-type SetNotifiedParams = s.SetNotifiedParams
 type SetStageParams = s.SetStageParams
 type SetSyncParams = s.SetSyncParams
 type UpdateGiveawayParams = s.UpdateGiveawayParams
-type UpdatePrizeParams = s.UpdatePrizeParams
 type UpdateSyncCountParams = s.UpdateSyncCountParams
 type UpsertGoogleUserParams = s.UpsertGoogleUserParams
 type User = s.User
@@ -68,10 +53,6 @@ func (q postgresAdapter) AddComment(ctx context.Context, arg s.AddCommentParams)
 
 func (q postgresAdapter) AddDraw(ctx context.Context, arg s.AddDrawParams) error {
 	return q.Queries.AddDraw(ctx, p.AddDrawParams(arg))
-}
-
-func (q postgresAdapter) AddInventory(ctx context.Context, arg s.AddInventoryParams) (int64, error) {
-	return q.Queries.AddInventory(ctx, p.AddInventoryParams(arg))
 }
 
 func (q postgresAdapter) AddWinner(ctx context.Context, arg s.AddWinnerParams) error {
@@ -102,10 +83,6 @@ func (q postgresAdapter) Audit(ctx context.Context) ([]s.AuditLog, error) {
 	return converted, nil
 }
 
-func (q postgresAdapter) AvailableInventory(ctx context.Context, arg s.AvailableInventoryParams) ([]string, error) {
-	return q.Queries.AvailableInventory(ctx, p.AvailableInventoryParams{PrizeID: arg.PrizeID, NowAt: arg.NowAt, MaxItems: int32(arg.MaxItems)})
-}
-
 func (q postgresAdapter) Awards(ctx context.Context) ([]s.AwardsRow, error) {
 	rows, err := q.Queries.Awards(ctx)
 	if err != nil {
@@ -130,21 +107,9 @@ func (q postgresAdapter) Candidates(ctx context.Context, giveawayID string) ([]s
 	return converted, nil
 }
 
-func (q postgresAdapter) ClaimIdentity(ctx context.Context, arg s.ClaimIdentityParams) (string, error) {
-	return q.Queries.ClaimIdentity(ctx, p.ClaimIdentityParams(arg))
-}
-
-func (q postgresAdapter) ClaimInventory(ctx context.Context, arg s.ClaimInventoryParams) (int64, error) {
-	return q.Queries.ClaimInventory(ctx, p.ClaimInventoryParams(arg))
-}
-
 func (q postgresAdapter) ConsumeFlow(ctx context.Context, arg s.ConsumeFlowParams) (s.ConsumeFlowRow, error) {
 	row, err := q.Queries.ConsumeFlow(ctx, p.ConsumeFlowParams(arg))
 	return s.ConsumeFlowRow(row), err
-}
-
-func (q postgresAdapter) CreateClaimSession(ctx context.Context, arg s.CreateClaimSessionParams) error {
-	return q.Queries.CreateClaimSession(ctx, p.CreateClaimSessionParams(arg))
 }
 
 func (q postgresAdapter) CreateFlow(ctx context.Context, arg s.CreateFlowParams) error {
@@ -153,10 +118,6 @@ func (q postgresAdapter) CreateFlow(ctx context.Context, arg s.CreateFlowParams)
 
 func (q postgresAdapter) CreateGiveaway(ctx context.Context, arg s.CreateGiveawayParams) error {
 	return q.Queries.CreateGiveaway(ctx, p.CreateGiveawayParams(arg))
-}
-
-func (q postgresAdapter) CreatePrize(ctx context.Context, arg s.CreatePrizeParams) error {
-	return q.Queries.CreatePrize(ctx, p.CreatePrizeParams(arg))
 }
 
 func (q postgresAdapter) CreateSession(ctx context.Context, arg s.CreateSessionParams) error {
@@ -197,18 +158,6 @@ func (q postgresAdapter) Giveaways(ctx context.Context) ([]s.Giveaway, error) {
 	return converted, nil
 }
 
-func (q postgresAdapter) Inventory(ctx context.Context) ([]s.InventoryRow, error) {
-	rows, err := q.Queries.Inventory(ctx)
-	if err != nil {
-		return nil, err
-	}
-	converted := make([]s.InventoryRow, len(rows))
-	for i, row := range rows {
-		converted[i] = s.InventoryRow(row)
-	}
-	return converted, nil
-}
-
 func (q postgresAdapter) LinkGoogleSubject(ctx context.Context, arg s.LinkGoogleSubjectParams) (int64, error) {
 	return q.Queries.LinkGoogleSubject(ctx, p.LinkGoogleSubjectParams(arg))
 }
@@ -221,23 +170,6 @@ func (q postgresAdapter) PreviewComments(ctx context.Context, arg s.PreviewComme
 	converted := make([]s.Comment, len(rows))
 	for i, row := range rows {
 		converted[i] = s.Comment(row)
-	}
-	return converted, nil
-}
-
-func (q postgresAdapter) Prize(ctx context.Context, arg string) (s.Prize, error) {
-	row, err := q.Queries.Prize(ctx, arg)
-	return s.Prize(row), err
-}
-
-func (q postgresAdapter) Prizes(ctx context.Context) ([]s.Prize, error) {
-	rows, err := q.Queries.Prizes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	converted := make([]s.Prize, len(rows))
-	for i, row := range rows {
-		converted[i] = s.Prize(row)
 	}
 	return converted, nil
 }
@@ -259,29 +191,9 @@ func (q postgresAdapter) PublicGiveaways(ctx context.Context) ([]s.Giveaway, err
 	return converted, nil
 }
 
-func (q postgresAdapter) PurgeWinnerSecrets(ctx context.Context, arg s.PurgeWinnerSecretsParams) error {
-	return q.Queries.PurgeWinnerSecrets(ctx, p.PurgeWinnerSecretsParams(arg))
-}
-
-func (q postgresAdapter) ReserveInventory(ctx context.Context, arg s.ReserveInventoryParams) (int64, error) {
-	return q.Queries.ReserveInventory(ctx, p.ReserveInventoryParams(arg))
-}
-
 func (q postgresAdapter) SessionUser(ctx context.Context, arg s.SessionUserParams) (s.User, error) {
 	row, err := q.Queries.SessionUser(ctx, p.SessionUserParams(arg))
 	return s.User(row), err
-}
-
-func (q postgresAdapter) SetClaimed(ctx context.Context, arg s.SetClaimedParams) (int64, error) {
-	return q.Queries.SetClaimed(ctx, p.SetClaimedParams(arg))
-}
-
-func (q postgresAdapter) SetFulfilled(ctx context.Context, arg s.SetFulfilledParams) (int64, error) {
-	return q.Queries.SetFulfilled(ctx, p.SetFulfilledParams(arg))
-}
-
-func (q postgresAdapter) SetNotified(ctx context.Context, arg s.SetNotifiedParams) (int64, error) {
-	return q.Queries.SetNotified(ctx, p.SetNotifiedParams(arg))
 }
 
 func (q postgresAdapter) SetStage(ctx context.Context, arg s.SetStageParams) (int64, error) {
@@ -294,10 +206,6 @@ func (q postgresAdapter) SetSync(ctx context.Context, arg s.SetSyncParams) (int6
 
 func (q postgresAdapter) UpdateGiveaway(ctx context.Context, arg s.UpdateGiveawayParams) (int64, error) {
 	return q.Queries.UpdateGiveaway(ctx, p.UpdateGiveawayParams(arg))
-}
-
-func (q postgresAdapter) UpdatePrize(ctx context.Context, arg s.UpdatePrizeParams) (int64, error) {
-	return q.Queries.UpdatePrize(ctx, p.UpdatePrizeParams(arg))
 }
 
 func (q postgresAdapter) UpdateSyncCount(ctx context.Context, arg s.UpdateSyncCountParams) error {
@@ -316,14 +224,4 @@ func (q postgresAdapter) UserByEmail(ctx context.Context, email string) (s.User,
 func (q postgresAdapter) UserByGoogleSubject(ctx context.Context, googleSubject sql.NullString) (s.User, error) {
 	row, err := q.Queries.UserByGoogleSubject(ctx, googleSubject)
 	return s.User(row), err
-}
-
-func (q postgresAdapter) Winner(ctx context.Context, arg string) (s.Winner, error) {
-	row, err := q.Queries.Winner(ctx, arg)
-	return s.Winner(row), err
-}
-
-func (q postgresAdapter) WinnerInventory(ctx context.Context, winnerID sql.NullString) (s.Inventory, error) {
-	row, err := q.Queries.WinnerInventory(ctx, winnerID)
-	return s.Inventory(row), err
 }

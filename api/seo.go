@@ -49,12 +49,12 @@ func metadata(cfg configs.Config, lang, path string, event *model.Event) pageMet
 		siteName = defaultName
 	}
 	name := siteName
-	description := "自建 YouTube 评论抽奖网站。同步视频评论、按频道筛选参与者、公布中奖结果，并通过 YouTube 频道验证自助领奖。"
+	description := "自建 YouTube 评论抽奖网站。同步视频评论、按频道筛选参与者、公布中奖名单和中奖评论，中奖者联系主办方领奖。"
 	if lang == "en" {
 		if name == defaultName {
 			name = "YouTube Giveaway Assistant"
 		}
-		description = "A self-hosted YouTube comment giveaway tool. Sync video comments, filter entries by channel, publish results, and let winners verify their channels to claim prizes."
+		description = "A self-hosted YouTube comment giveaway tool. Sync video comments, filter entries by channel, and publish winners with their winning comments so they can contact the organizer to claim prizes."
 	}
 	alternates := localizedURLs(cfg.AppURL, path)
 	page := pageMetadata{
@@ -234,7 +234,7 @@ func creatorRoutes(e *echo.Echo, s *service.Service) {
 
 const agentGuide = `# YouTube抽奖助手 / YouTube Giveaway Assistant
 
-> Self-hosted YouTube comment giveaways, public results, and channel verification for prize claims.
+> Self-hosted YouTube comment giveaways with public results and winning comments. Winners contact the organizer to claim prizes.
 
 ## Machine-readable resources
 

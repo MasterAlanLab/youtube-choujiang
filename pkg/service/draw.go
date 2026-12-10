@@ -294,24 +294,12 @@ func (s *Service) ExecuteDraw(ctx context.Context, actor, id string) error {
 			return err
 		}
 		count := int64(0)
-		required := map[string]int64{}
 		selected := gatherAwards(awards)[id]
 		for _, award := range selected {
-			if !award.Enabled || (award.Expiry > 0 && award.Expiry <= max(e.ClaimBy, now)) {
-				return model.Fail(409, "invalidPrize")
-			}
-			if award.Kind == "code" {
-				required[award.PrizeID] += award.Quantity
-			}
 			count += award.Quantity
 		}
 		if count == 0 || (!rules.Multiple && count > int64(len(pool))) {
 			return model.Fail(409, "noCandidates")
-		}
-		for prize, n := range required {
-			if _, err := stock(ctx, q, prize, n, max(e.ClaimBy, now)); err != nil {
-				return err
-			}
 		}
 		digest := sha256.New()
 		for _, row := range pool {
@@ -335,9 +323,8 @@ func (s *Service) ExecuteDraw(ctx context.Context, actor, id string) error {
 				return err
 			}
 			for _, person := range chosen {
-				if err := q.AddWinner(ctx, repo.AddWinnerParams{ID: uuid.NewString(), GiveawayID: id, AwardID: award.ID, PrizeID: award.PrizeID,
-					AwardName: award.Name, PrizeName: award.PrizeName, PrizeImage: award.PrizeImage, Kind: award.Kind,
-					Instructions: award.Instructions, PrizeExpiry: award.Expiry, Secret: award.Secret, ChannelHash: person.ChannelHash,
+				if err := q.AddWinner(ctx, repo.AddWinnerParams{ID: uuid.NewString(), GiveawayID: id, AwardID: award.ID,
+					AwardName: award.Name, PrizeName: award.Prize, ChannelHash: person.ChannelHash,
 					Author: person.Author, MaskedName: Mask(person.Author), CommentID: person.CommentID,
 					CommentBody: person.Body, CommentPublishedAt: person.PublishedAt, Position: position, DrawnAt: now}); err != nil {
 					return err
@@ -364,35 +351,6 @@ func (s *Service) PublishResults(ctx context.Context, actor, id string) error {
 		now := s.seconds()
 		if e.Stage != "drawn" || (e.ClaimBy > 0 && now >= e.ClaimBy) {
 			return model.Fail(409, "stage")
-		}
-		winners, err := q.GiveawayWinners(ctx, id)
-		if err != nil {
-			return err
-		}
-		byPrize := map[string][]string{}
-		for _, w := range winners {
-			if w.PrizeExpiry > 0 && w.PrizeExpiry <= now {
-				return model.Fail(409, "expired")
-			}
-			if w.Kind == "code" {
-				byPrize[w.PrizeID] = append(byPrize[w.PrizeID], w.ID)
-			}
-		}
-		prizes := make([]string, 0, len(byPrize))
-		for key := range byPrize {
-			prizes = append(prizes, key)
-		}
-		slices.Sort(prizes)
-		for _, prize := range prizes {
-			ids, err := stock(ctx, q, prize, int64(len(byPrize[prize])), max(e.ClaimBy, now))
-			if err != nil {
-				return err
-			}
-			for i, winner := range byPrize[prize] {
-				if err := reserve(ctx, q, ids[i], winner); err != nil {
-					return err
-				}
-			}
 		}
 		if err := setStage(ctx, q, id, "drawn", "published", now); err != nil {
 			return err
